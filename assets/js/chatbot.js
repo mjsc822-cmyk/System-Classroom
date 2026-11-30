@@ -1,9 +1,18 @@
 // chatbot.js - Gemini chat assistant. Runs entirely in the browser (no backend).
-// DEMO ONLY: the key below is visible to anyone who opens the site, so use a throwaway key.
-const GEMINI_API_KEY="AQ.Ab8RN6KNpJZ94fRZDU56B9ckUEzRwUu5jIcOKBBjUj_xRVtEhg";
+// DEMO ONLY: the key is saved in this browser's localStorage so it is never committed to GitHub.
+const GEMINI_KEY_STORAGE="gemini_api_key";
 const GEMINI_MODEL="gemini-3.8-flash"; // alternative: "gemini-3.5-flash-lite"
 const MAX_TURNS=6, MAX_STEPS=4; // conversation turns remembered / max tool-calling rounds per question
 const GEMINI_URL=m=>`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+
+function getGeminiApiKey(){
+ let k=localStorage.getItem(GEMINI_KEY_STORAGE);
+ if(!k){
+  k=prompt("Enter your Gemini API key for this demo device:");
+  if(k&&k.trim())localStorage.setItem(GEMINI_KEY_STORAGE,k.trim());
+ }
+ return(localStorage.getItem(GEMINI_KEY_STORAGE)||"").trim();
+}
 
 // Uses globals from the other scripts: DB, save(), room(), SCHED, ENV, KNN, HISTORY, EVAL, predStatus(), U, h, $, TYPES, EQUIP, DAY_NAMES.
 let busy=false;const turns=[]; // each turn = every message of one question (question, tool calls, tool results, answer)
@@ -58,27 +67,32 @@ const TOOLS={
 const runTool=c=>{try{return TOOLS[c.name]?TOOLS[c.name](c.args||{}):{error:"Unknown tool"}}catch(e){return{error:"Tool failed"}}};
 
 // ---------- 3. Calling Gemini ----------
-async function callGemini(contents){
- const res=await fetch(GEMINI_URL(GEMINI_MODEL),{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":GEMINI_API_KEY},
+async function callGemini(contents,apiKey){
+ const res=await fetch(GEMINI_URL(GEMINI_MODEL),{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},
   body:JSON.stringify({systemInstruction:{parts:[{text:systemText()}]},contents,tools:[{functionDeclarations:DECLS}],generationConfig:{temperature:0.3}})});
  if(!res.ok){let m="";try{m=(await res.json()).error.message}catch(e){}const e=new Error(m||res.statusText);e.status=res.status;throw e}
  return res.json()}
 function friendly(e){
  if(e.status===429)return"The free-tier rate limit was reached. Please wait a minute and try again.";
  if(e.status===404)return"Model not found. Check GEMINI_MODEL in assets/js/chatbot.js.";
- if(e.status===403||(e.status===400&&/api key/i.test(e.message)))return"Gemini rejected the API key. Check GEMINI_API_KEY in assets/js/chatbot.js.";
+ if(e.status===401||e.status===403||(e.status===400&&/api.?key|token/i.test(e.message))){
+  localStorage.removeItem(GEMINI_KEY_STORAGE);
+  return"Gemini rejected the API key. The saved key was cleared—send your message again to enter a new key.";
+ }
  if(!e.status)return e instanceof TypeError?"Could not reach Gemini. Check the internet connection.":e.message;
  return`Gemini error ${e.status}: ${String(e.message).slice(0,160)}`}
 
 // ---------- 4. Chat window ----------
 function addMsg(role,text,cls=""){const m=h("div",{class:`msg ${role} ${cls}`},text.replace(/\*\*(.*?)\*\*/g,"$1"));$("chat-log").append(m);$("chat-log").scrollTop=$("chat-log").scrollHeight;return m}
 async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").value="";$("chat-chips").hidden=true;addMsg("user",text);
- if(!GEMINI_API_KEY||GEMINI_API_KEY.startsWith("PASTE")){addMsg("bot","The Gemini API key is missing. Open assets/js/chatbot.js and set GEMINI_API_KEY.","err");return}
+ if(text.toLowerCase()==="/resetkey"){localStorage.removeItem(GEMINI_KEY_STORAGE);addMsg("bot","Saved API key cleared. Send a message to enter a new key.");return}
+ const apiKey=getGeminiApiKey();
+ if(!apiKey){addMsg("bot","No Gemini API key entered. Send a message again to enter your key.","err");return}
  busy=true;$("chat-send").disabled=true;const typing=addMsg("bot","Typing...","typing"),turn=[{role:"user",parts:[{text}]}];
  turns.push(turn);while(turns.length>MAX_TURNS)turns.shift();
  try{let done=false;
   for(let i=0;i<MAX_STEPS&&!done;i++){
-   const data=await callGemini(turns.flat()),content=data.candidates&&data.candidates[0]&&data.candidates[0].content;
+   const data=await callGemini(turns.flat(),apiKey),content=data.candidates&&data.candidates[0]&&data.candidates[0].content;
    if(!content||!content.parts||!content.parts.length)throw new Error("The model sent an empty answer. Please try again.");
    turn.push(content); // kept exactly as received: Gemini 3 needs its thought signatures sent back
    const calls=content.parts.filter(p=>p.functionCall);
