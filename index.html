@@ -38,5 +38,12 @@
 </main>
 <footer><p>Changes are saved in this browser only (localStorage), not shared with other users or devices. This static GitHub Pages site has no login or server-side security.</p></footer>
 <div id="toast" class="toast" hidden role="status"></div>
-<script src="assets/js/data.js"></script><script src="assets/js/storage.js"></script><script src="assets/js/utils.js"></script><script src="assets/js/prediction.js"></script><script src="assets/js/scheduling.js"></script><script src="assets/js/environment.js"></script><script src="assets/js/app.js"></script>
+<button id="chat-toggle" class="chat-toggle" aria-label="Open chat assistant" aria-expanded="false">Chat</button>
+<section id="chat-panel" class="chat-panel" hidden aria-label="Campus assistant chat">
+<div class="chat-head"><b>Campus Assistant</b><button id="chat-close" class="sm" aria-label="Close chat">Close</button></div>
+<div id="chat-log" class="chat-log" aria-live="polite"></div>
+<div id="chat-chips" class="chat-chips"></div>
+<div class="chat-input"><input id="chat-text" type="text" placeholder="Ask about rooms, schedules, temperature" autocomplete="off" aria-label="Your message"><button id="chat-send" class="pri">Send</button></div>
+</section>
+<script src="assets/js/data.js"></script><script src="assets/js/storage.js"></script><script src="assets/js/utils.js"></script><script src="assets/js/prediction.js"></script><script src="assets/js/scheduling.js"></script><script src="assets/js/environment.js"></script><script src="assets/js/app.js"></script><script src="assets/js/chatbot.js"></script>
 </body></html>

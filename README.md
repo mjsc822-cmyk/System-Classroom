@@ -2,7 +2,7 @@
 Static decision-support prototype: HTML5, CSS3, vanilla JavaScript. All data is fictional and simulated. No backend, sensors, login or database.
 
 ## Files
-`index.html`; `assets/css/style.css`; `assets/js/`: `data.js` (sample data), `storage.js` (localStorage), `utils.js` (shared formulas), `prediction.js` (k-NN, MAE/RMSE), `scheduling.js` (rules), `environment.js` (simulated temperature, status), `app.js` (pages, events).
+`index.html`; `assets/css/style.css`; `assets/js/`: `data.js` (sample data), `storage.js` (localStorage), `utils.js` (shared formulas), `prediction.js` (k-NN, MAE/RMSE), `scheduling.js` (rules), `environment.js` (simulated temperature, status), `app.js` (pages, events), `chatbot.js` (Gemini chat assistant).
 
 ## Run locally
 Open `index.html` in a browser.
@@ -21,3 +21,6 @@ Troubleshooting: blank page or missing styles means wrong paths (keep `assets/cs
 
 ## Limitations
 Simulated data only; evaluation scores do not show real-world accuracy; the scheduler is a simple rule engine; localStorage is per browser and not shared; no authentication. Future work: authorized campus data, real sensors, a backend.
+
+## Chat assistant
+Open `assets/js/chatbot.js` and paste your Gemini API key into `GEMINI_API_KEY` (model: `GEMINI_MODEL`). The key is visible to anyone who opens the site, so use a throwaway key and delete it after the demo. Needs internet. The assistant can list free rooms, assign a room (saved like a normal schedule), and estimate occupancy.
