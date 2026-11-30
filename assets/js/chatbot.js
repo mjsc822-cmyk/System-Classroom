@@ -1,8 +1,9 @@
-// chatbot.js - Gemini chat assistant. Runs entirely in the browser (no backend).
+// chatbot.js - Fast Gemini chat assistant with strict timeouts. Runs in the browser (no backend).
 // DEMO ONLY: the key is saved in this browser's localStorage so it is never committed to GitHub.
 const GEMINI_KEY_STORAGE="gemini_api_key";
-const GEMINI_MODEL="gemini-3.8-flash"; // alternative: "gemini-3.5-flash-lite"
-const MAX_TURNS=6, MAX_STEPS=4; // conversation turns remembered / max tool-calling rounds per question
+const GEMINI_MODELS=["gemini-3.5-flash-lite","gemini-3.8-flash","gemini-2.5-flash"]; // tries in order
+const TIMEOUT_MS=12000; // 12-second max wait per request (prevents 5-minute browser hangs)
+const MAX_TURNS=3, MAX_STEPS=4;
 const GEMINI_URL=m=>`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 
 function getGeminiApiKey(){
@@ -15,22 +16,22 @@ function getGeminiApiKey(){
 }
 
 // Uses globals from the other scripts: DB, save(), room(), SCHED, ENV, KNN, HISTORY, EVAL, predStatus(), U, h, $, TYPES, EQUIP, DAY_NAMES.
-let busy=false;const turns=[]; // each turn = every message of one question (question, tool calls, tool results, answer)
+let busy=false, preferredModel=0;const turns=[];
 
 // ---------- 1. Live website data, sent with every message ----------
 function siteState(){return JSON.stringify({
- rooms:DB.rooms.map(r=>{const t=ENV.current(r.id);return{id:r.id,building:r.building,type:r.type,capacity:r.cap,equipment:r.equip,current_occupancy:r.occ,current_temperature_c:t,temperature_status:ENV.state(t)}}),
+ rooms:DB.rooms.map(r=>{const t=ENV.current(r.id);return{id:r.id,building:r.building,type:r.type,capacity:r.cap,equipment:r.equip,occ:r.occ,temp_c:t,temp_status:ENV.state(t)}}),
  schedules:DB.schedules.map(s=>({subject:s.name,course:s.course||"",day:DAY_NAMES[s.day],start:s.start,end:s.end,students:s.att,room:s.room})),
  room_types:TYPES,equipment_options:EQUIP,
- occupancy_prediction_demo_results:{method:"nearest-neighbour estimate from simulated records",test_records:EVAL.n,average_error_people:+EVAL.mae.toFixed(2),larger_error_score_people:+EVAL.rmse.toFixed(2)}})}
-function systemText(){return `You are the assistant of "Campus Space Intelligence", a demo room-management website. All data on it is simulated.
+ prediction_eval:{test_records:EVAL.n,mae:+EVAL.mae.toFixed(2),rmse:+EVAL.rmse.toFixed(2)}})}
+function systemText(){return `You are the assistant of "Campus Space Intelligence", a demo room-management website. All data is simulated.
 Rules:
 - Answer only from the site data below or from tool results. Never invent rooms, schedules or temperatures.
 - To find free rooms use get_available_rooms. To book use assign_room, only after the user clearly asks for it and you know the subject, day, start time, end time and number of students (ask for anything missing in one short question). For occupancy estimates use predict_occupancy.
 - Say a room was assigned only if assign_room returned success. If it fails, explain why in plain words.
 - Tool times are 24-hour HH:MM; show times to the user like 8:00 AM. Days are Monday to Friday.
 - Reply in short plain text, no markdown. Assignments are suggestions that staff can review and remove on the Room Scheduling tab.
-SITE DATA (live JSON):
+SITE DATA:
 ${siteState()}`}
 
 // ---------- 2. Tools the model can call ----------
@@ -66,41 +67,69 @@ const TOOLS={
   const u=U.util(res.pred,r.cap);return{room:r.id,estimated_people:res.pred,capacity:r.cap,utilization_percent:Math.round(u),status:predStatus(u),note:"Estimate from simulated records, not a headcount."}}};
 const runTool=c=>{try{return TOOLS[c.name]?TOOLS[c.name](c.args||{}):{error:"Unknown tool"}}catch(e){return{error:"Tool failed"}}};
 
-// ---------- 3. Calling Gemini ----------
+// ---------- 3. Calling Gemini (12s timeout + sticky working model) ----------
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function callGemini(contents,apiKey){
- const res=await fetch(GEMINI_URL(GEMINI_MODEL),{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},
-  body:JSON.stringify({systemInstruction:{parts:[{text:systemText()}]},contents,tools:[{functionDeclarations:DECLS}],generationConfig:{temperature:0.3}})});
- if(!res.ok){let m="";try{m=(await res.json()).error.message}catch(e){}const e=new Error(m||res.statusText);e.status=res.status;throw e}
- return res.json()}
+ let lastErr;
+ const order=[preferredModel,...GEMINI_MODELS.map((_,i)=>i).filter(i=>i!==preferredModel)];
+ for(let step=0;step<order.length;step++){
+  const idx=order[step],model=GEMINI_MODELS[idx];
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),TIMEOUT_MS);
+  try{
+   const res=await fetch(GEMINI_URL(model),{method:"POST",signal:ctrl.signal,
+    headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},
+    body:JSON.stringify({systemInstruction:{parts:[{text:systemText()}]},contents,tools:[{functionDeclarations:DECLS}],generationConfig:{temperature:0.2,maxOutputTokens:300}})});
+   clearTimeout(timer);
+   if(res.ok){preferredModel=idx;return res.json()}
+   let m="";try{m=(await res.json()).error.message}catch(e){}
+   lastErr=new Error(m||res.statusText);lastErr.status=res.status;
+   if((res.status===503||res.status===429||res.status===404)&&step<order.length-1){await wait(300);continue}
+   throw lastErr;
+  }catch(e){
+   clearTimeout(timer);
+   lastErr=e;
+   if((e.name==="AbortError"||e instanceof TypeError)&&step<order.length-1)continue;
+   throw e;
+  }
+ }
+ throw lastErr;
+}
 function friendly(e){
+ if(e.name==="AbortError")return"Request timed out after 12 seconds. Check your internet connection and try again.";
+ if(e.status===503)return"Google's servers are temporarily busy across all models. Wait a few seconds and send your message again.";
  if(e.status===429)return"The free-tier rate limit was reached. Please wait a minute and try again.";
- if(e.status===404)return"Model not found. Check GEMINI_MODEL in assets/js/chatbot.js.";
+ if(e.status===404)return"Model not found. Check GEMINI_MODELS in assets/js/chatbot.js.";
  if(e.status===401||e.status===403||(e.status===400&&/api.?key|token/i.test(e.message))){
   localStorage.removeItem(GEMINI_KEY_STORAGE);
   return"Gemini rejected the API key. The saved key was cleared—send your message again to enter a new key.";
  }
- if(!e.status)return e instanceof TypeError?"Could not reach Gemini. Check the internet connection.":e.message;
+ if(!e.status)return e instanceof TypeError?"Could not reach Gemini. Check your internet connection or switch networks.":e.message;
  return`Gemini error ${e.status}: ${String(e.message).slice(0,160)}`}
 
 // ---------- 4. Chat window ----------
+const TOOL_LABELS={get_available_rooms:"Checking available rooms...",assign_room:"Assigning room...",predict_occupancy:"Estimating occupancy..."};
 function addMsg(role,text,cls=""){const m=h("div",{class:`msg ${role} ${cls}`},text.replace(/\*\*(.*?)\*\*/g,"$1"));$("chat-log").append(m);$("chat-log").scrollTop=$("chat-log").scrollHeight;return m}
 async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").value="";$("chat-chips").hidden=true;addMsg("user",text);
  if(text.toLowerCase()==="/resetkey"){localStorage.removeItem(GEMINI_KEY_STORAGE);addMsg("bot","Saved API key cleared. Send a message to enter a new key.");return}
  const apiKey=getGeminiApiKey();
  if(!apiKey){addMsg("bot","No Gemini API key entered. Send a message again to enter your key.","err");return}
- busy=true;$("chat-send").disabled=true;const typing=addMsg("bot","Typing...","typing"),turn=[{role:"user",parts:[{text}]}];
+ busy=true;$("chat-send").disabled=true;const typing=addMsg("bot","Thinking...","typing"),turn=[{role:"user",parts:[{text}]}];
  turns.push(turn);while(turns.length>MAX_TURNS)turns.shift();
  try{let done=false;
   for(let i=0;i<MAX_STEPS&&!done;i++){
    const data=await callGemini(turns.flat(),apiKey),content=data.candidates&&data.candidates[0]&&data.candidates[0].content;
    if(!content||!content.parts||!content.parts.length)throw new Error("The model sent an empty answer. Please try again.");
-   turn.push(content); // kept exactly as received: Gemini 3 needs its thought signatures sent back
+   turn.push(content);
    const calls=content.parts.filter(p=>p.functionCall);
    if(!calls.length){addMsg("bot",content.parts.map(p=>p.text||"").join("").trim()||"(no answer)");done=true}
-   else turn.push({role:"user",parts:calls.map(p=>({functionResponse:{name:p.functionCall.name,response:{result:runTool(p.functionCall)}}}))})}
+   else{
+    typing.textContent=TOOL_LABELS[calls[0].functionCall.name]||"Working...";
+    turn.push({role:"user",parts:calls.map(p=>({functionResponse:{name:p.functionCall.name,response:{result:runTool(p.functionCall)}}}))});
+   }
+  }
   if(!done)throw new Error("Sorry, I could not finish that request.")
- }catch(e){const k=turns.indexOf(turn);if(k>=0)turns.splice(k,1);addMsg("bot",friendly(e),"err")} // drop a half-finished turn
- typing.remove();busy=false;$("chat-send").disabled=false}
+ }catch(e){const k=turns.indexOf(turn);if(k>=0)turns.splice(k,1);addMsg("bot",friendly(e),"err")}
+ finally{typing.remove();busy=false;$("chat-send").disabled=false}}
 function chatInit(){const open=v=>{$("chat-panel").hidden=!v;$("chat-toggle").setAttribute("aria-expanded",String(v));if(v)$("chat-text").focus()};
  $("chat-toggle").onclick=()=>open($("chat-panel").hidden);$("chat-close").onclick=()=>open(false);
  $("chat-send").onclick=()=>send($("chat-text").value);
