@@ -1,6 +1,6 @@
 // chatbot.js - Gemini chat assistant. Runs entirely in the browser (no backend).
 // DEMO ONLY: the key below is visible to anyone who opens the site, so use a throwaway key.
-const GEMINI_API_KEY="AQ.Ab8RN6INx07eBBPXftsvWsJbXTvqGeGYTiiNnRX12vcbjNZ9vg";
+const GEMINI_API_KEY="AQ.Ab8RN6KNpJZ94fRZDU56B9ckUEzRwUu5jIcOKBBjUj_xRVtEhg";
 const GEMINI_MODEL="gemini-3.8-flash"; // alternative: "gemini-3.5-flash-lite"
 const MAX_TURNS=6, MAX_STEPS=4; // conversation turns remembered / max tool-calling rounds per question
 const GEMINI_URL=m=>`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
