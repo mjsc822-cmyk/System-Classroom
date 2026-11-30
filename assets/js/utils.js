@@ -1,6 +1,8 @@
 // utils.js - helpers used by every module (one shared formula for each calculation).
 const U={
  toMin(t){const m=/^(\d{1,2}):(\d{2})$/.exec(t||"");return m?+m[1]*60+ +m[2]:NaN},
+ // "13:30" -> "1:30 PM"
+ clock12(t){const m=U.toMin(t);if(isNaN(m))return"";const hr=Math.floor(m/60);return(hr%12||12)+":"+String(m%60).padStart(2,"0")+" "+(hr<12?"AM":"PM")},
  fmt:m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"),
  // Two intervals overlap only if each starts before the other ends (touching ends do not overlap).
  overlap:(a1,a2,b1,b2)=>a1<b2&&b1<a2,

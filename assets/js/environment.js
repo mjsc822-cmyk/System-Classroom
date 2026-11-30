@@ -1,13 +1,9 @@
-// environment.js - demonstration thresholds and alert rules. Edit ENV.limits to change them.
+// environment.js - simulated live room temperature. Edit ENV.limits to change the demonstration thresholds.
 const ENV={
- limits:{temp:{label:"Temperature",unit:" °C",min:20,max:28},hum:{label:"Humidity",unit:"%",min:30,max:70},co2:{label:"CO₂",unit:" ppm",max:1000}},
- // FUTURE: replace SAMPLE_ENV with a real sensor/API source here (not implemented).
- series:id=>SAMPLE_ENV[id]||[],
- latest(id){const s=this.series(id);return s.length?s[s.length-1]:null},
- state(p,v){if(!Number.isFinite(v))return"No data";const l=this.limits[p];
-  if(l.max!=null&&v>l.max)return"High";if(l.min!=null&&v<l.min)return"Low";return"Normal"},
- show(p,x){const v=x?x[p]:null;return Number.isFinite(v)?`${v}${this.limits[p].unit} (${this.state(p,v)})`:"No data"},
- // Missing readings never create an alert; they show as "No data".
- alerts(rooms){const o=[];rooms.forEach(r=>{const x=this.latest(r.id);if(!x)return;
-  ["temp","hum","co2"].forEach(p=>{const s=this.state(p,x[p]);
-   if(s==="High"||s==="Low")o.push({room:r.id,msg:`${r.id}: ${this.limits[p].label} ${s.toLowerCase()} (${x[p]}${this.limits[p].unit})`})})});return o}};
+ limits:{temp:{min:20,max:28}}, // degrees Celsius; demonstration values, not an official standard
+ // FUTURE: replace current() with a call to a real sensor or API (not implemented).
+ // Simulated reading: a slow wave around a base temperature, calculated from the clock, so every page shows the same value.
+ current(id){const k=[...id].reduce((a,c)=>a+c.charCodeAt(0),0),base=id==="OB-201"?28:23.5+(k%5)*0.5,t=Date.now()/1000;
+  return +(base+1.2*Math.sin(t/25+k)+0.15*Math.sin(t/3+k)).toFixed(1)},
+ state(v){if(!Number.isFinite(v))return"No data";const l=this.limits.temp;return v>l.max?"Hot":v<l.min?"Cold":"Normal"},
+ show(v){return Number.isFinite(v)?v.toFixed(1)+" °C":"No data"}};
