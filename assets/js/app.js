@@ -9,10 +9,27 @@ function note(t,bad){const e=$("toast");e.textContent=t;e.className=bad?"toast b
 function save(){if(!Store.save(DB))note("Browser storage is unavailable: changes last only until you refresh.",true);render()}
 function fillSel(id,vals,labels){const e=$(id),old=e.value;e.replaceChildren(...vals.map((v,i)=>h("option",{value:v},labels?labels[i]:v)));if(vals.map(String).includes(old))e.value=old}
 const tempBadge=st=>h("span",{class:"b b-"+({Normal:"ok",Hot:"bad",Cold:"info"}[st]||"info")},st); // Cold / Normal / Hot
-const picked=id=>[...$(id).selectedOptions].map(o=>o.value);
-function dash(){const rs=DB.rooms,tp=rs.map(r=>ENV.current(r.id)),avg=tp.length?tp.reduce((a,b)=>a+b,0)/tp.length:null;
- mount("cards",cardsOf([["Monitored rooms",rs.length],["Total occupancy",rs.reduce((a,r)=>a+(+r.occ||0),0)],["Average temperature",avg===null?"No data":avg.toFixed(1)+" °C"]]));
- mount("util",U.table(["Room","Building","Capacity","Occupancy","Temperature"],rs.map((r,i)=>[r.id,r.building,r.cap,r.occ,[ENV.show(tp[i])," ",tempBadge(ENV.state(tp[i]))]])))}
+const picked=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value); // checked boxes inside a fieldset
+const WEEKDAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const pad2=n=>String(n).padStart(2,"0"),isoOf=d=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+let dashSel=null; // room whose "View details" panel is open
+function dash(){
+ const today=isoOf(new Date()),input=$("d-date");if(!input.value)input.value=today;
+ const [y,m,d]=input.value.split("-").map(Number),dayIdx=(new Date(y,m-1,d).getDay()+6)%7,isToday=input.value===today; // Monday = 0
+ const label=`${pad2(m)}-${pad2(d)}-${y} ${WEEKDAYS[dayIdx]}`;$("d-text").textContent=label;
+ // A room is "Occupied" on a date when at least one schedule uses it on that weekday (weekends have none).
+ const classesOf=r=>DB.schedules.filter(s=>s.room===r.id&&s.day===dayIdx).sort((a,b)=>U.toMin(a.start)-U.toMin(b.start));
+ const students=DB.schedules.filter(s=>s.day===dayIdx&&room(s.room)).reduce((a,s)=>a+(+s.att||0),0);
+ mount("cards",cardsOf([["Monitored rooms",DB.rooms.length],["Total occupancy",students]]));
+ mount("util",U.table(["Room","Building","Capacity","Occupancy","Temperature"],DB.rooms.map(r=>{const use=classesOf(r),v=ENV.current(r.id);
+  return[r.id,r.building,r.cap,
+   use.length?[U.badge("Occupied")," ",h("button",{class:"link",onclick:()=>{dashSel=r.id;dash()}},"View details")]:"Not Occupied",
+   isToday?[ENV.show(v)," ",tempBadge(ENV.state(v))]:"N/A"]}))); // temperature is shown for today only
+ const r=room(dashSel),use=r?classesOf(r):[];
+ if(!use.length)return $("occ-detail").replaceChildren();
+ mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
+  h("p",{},`Used ${use.length} time${use.length===1?"":"s"} on this day, ${use.reduce((a,s)=>a+(+s.att||0),0)} students in total.`),
+  U.table(["Subject","Course, year & section","Professor","Time","Students","Equipment Used"],use.map(s=>[s.name,s.course||"-",s.prof||"-",`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None"]))))}
 
 const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday"];
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
@@ -20,7 +37,7 @@ const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
 function showCap(){const r=room($("pr-room").value);$("pr-cap").textContent=r?`Capacity: ${r.cap} people`:"";$("pr-size").max=r?r.cap:""}
 function pred(){fillSel("pr-room",["",...DB.rooms.map(r=>r.id)],["Select a room",...DB.rooms.map(r=>`${r.id} (${r.type})`)]);showCap();
  const E=EVAL,f=x=>x.toFixed(1),ppl=x=>f(x)+" people";
- mount("eval",h("div",{},h("p",{class:"muted"},"Demonstration results: the sample data is simulated, so these numbers do not show real-world accuracy."),
+ mount("eval",h("div",{},h("p",{class:"muted"},"Sample results: the data is simulated, so these numbers do not show real-world accuracy."),
   cardsOf([["Average Prediction Error (MAE)",ppl(E.mae)],["Larger-Error Score (RMSE)",ppl(E.rmse)]]),
   h("p",{},h("b",{},"Average Prediction Error (MAE): "),"On average, how many people the predictions were away from the actual sample occupancy."),
   h("p",{},h("b",{},"Larger-Error Score (RMSE): "),"A score that gives more importance to predictions with larger mistakes."),
@@ -35,8 +52,8 @@ function sched(){
  const problems=s=>{const r=room(s.room);return r?SCHED.check(r,s,DB.schedules,s.id):["The assigned room no longer exists"]};
  const bad=rows.filter(s=>problems(s).length).length;
  mount("s-table",h("div",{},h("p",{class:"muted"},`${rows.length} schedule${rows.length===1?"":"s"}, `+(bad?`${bad} with a problem (shown in red).`:"no problems found.")),
-  U.table(["Subject","Course (year, section)","Day","Time","Students","Room","Status",""],rows.map(s=>{const f=problems(s);
-   return[s.name,s.course||"-",DAY_NAMES[s.day],`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,s.room,f.length?h("span",{class:"err"},f.join("; ")):U.badge("OK"),
+  U.table(["Subject","Course, year & section","Professor","Day","Time","Students","Room","Status","Equipment Used",""],rows.map(s=>{const f=problems(s);
+   return[s.name,s.course||"-",s.prof||"-",DAY_NAMES[s.day],`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,s.room,f.length?h("span",{class:"err"},f.join("; ")):U.badge("OK"),(s.equip||[]).join(", ")||"None",
     h("button",{class:"sm",onclick:()=>{DB.schedules=DB.schedules.filter(x=>x.id!==s.id);save()}},"Remove")]}),"No schedules yet.")))}
 
 function env(){
@@ -44,15 +61,17 @@ function env(){
   return h("div",{class:"card"},h("span",{},`${r.id} (${r.building})`),h("b",{},ENV.show(v)),tempBadge(ENV.state(v)))})));
  $("e-time").textContent="Last updated: "+new Date().toLocaleTimeString()}
 
-function detail(){const r=room(sel);if(!r)return mount("r-detail",h("p",{class:"muted"},"Select a room to see its details."));
+function detail(){const r=room(sel);$("r-detail").classList.toggle("sel",!!r);if(!r)return mount("r-detail",h("p",{class:"muted"},"Select a room to see its details."));
  const ss=DB.schedules.filter(s=>s.room===r.id);
  mount("r-detail",h("div",{},h("h3",{},r.id),h("p",{},`${r.building}, ${r.type}, capacity ${r.cap}`),
   h("p",{},"Equipment: "+(r.equip.join(", ")||"none")),U.table(["Subject","Day","Time"],ss.map(s=>[s.name,DAYS[s.day],s.start+"-"+s.end]),"No scheduled activities.")))}
 function rooms(){const q=$("f-q").value.trim().toLowerCase(),t=$("f-type").value,b=$("f-bld").value;
  const L=DB.rooms.filter(r=>(!q||r.id.toLowerCase().includes(q))&&(!t||r.type===t)&&(!b||r.building===b));
  mount("r-table",U.table(["Room","Building","Room type","Capacity","",""],L.map(r=>[r.id,r.building,r.type,r.cap,
-  h("button",{class:"sm",onclick:()=>{sel=r.id;detail()}},"Details"),
-  h("button",{class:"sm",onclick:()=>{DB.rooms=DB.rooms.filter(x=>x.id!==r.id);if(sel===r.id)sel=null;save()}},"Delete")]),"No rooms match the filters."));detail()}
+  h("button",{class:"sm",onclick:()=>{sel=r.id;rooms()}},"Details"),
+  h("button",{class:"sm",onclick:()=>{DB.rooms=DB.rooms.filter(x=>x.id!==r.id);if(sel===r.id)sel=null;save()}},"Delete")]),"No rooms match the filters."));
+ document.querySelectorAll("#r-table tbody tr").forEach(tr=>tr.classList.toggle("sel",tr.firstChild.textContent===sel)); // highlight the selected room
+ detail()}
 
 function render(){({dash,pred,sched,env,rooms})[cur]()}
 function go(p){cur=p;location.hash=p;document.querySelectorAll(".page").forEach(s=>s.hidden=s.id!=="p-"+p);
@@ -62,8 +81,9 @@ function init(){
  fillSel("pr-day",["",0,1,2,3,4],["Select a day",...DAY_NAMES]);fillSel("s-day",[0,1,2,3,4],DAY_NAMES);fillSel("pr-hour",["",...HOURS],["Select a time",...HOURS.map(time12)]);
  fillSel("f-bld",["",...BUILDINGS],["All buildings",...BUILDINGS]);fillSel("r-bld",BUILDINGS);
  fillSel("s-type",["",...TYPES],["Any",...TYPES]);fillSel("r-type",TYPES);fillSel("f-type",["",...TYPES],["All types",...TYPES]);
- fillSel("r-equip",EQUIP);$("s-equip").append(...EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q)));clearRes();
+ ["s-equip","r-equip"].forEach(id=>$(id).append(...EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))));clearRes();
  document.addEventListener("click",e=>{const b=e.target.closest("[data-p]");if(b)go(b.dataset.p)});
+ $("d-date").addEventListener("input",render);
  ["f-q","f-type","f-bld"].forEach(i=>$(i).addEventListener("input",rooms));
 
  $("pr-room").addEventListener("change",showCap);
@@ -86,7 +106,7 @@ function init(){
    h("p",{},h("b",{},"Room Status: "),h("span",{class:"b b-"+lv},st)),
    h("p",{class:"muted"},"The result is an estimate based on previous room occupancy records. It is not an actual headcount.")))};
 
- $("s-check").onclick=()=>{const ev={name:$("s-name").value.trim(),course:$("s-course").value.trim(),day:+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
+ $("s-check").onclick=()=>{const ev={name:$("s-name").value.trim(),course:$("s-course").value.trim(),prof:$("s-prof").value.trim(),day:+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
   const er=SCHED.validate(ev);if(er.length)return mount("s-res",h("p",{class:"err",role:"alert"},er.join(" ")));
   const rec=SCHED.recommend(ev,DB.rooms,DB.schedules),ok=rec.filter(x=>!x.fails.length);
   const when=`${DAY_NAMES[ev.day]}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`;
@@ -94,14 +114,14 @@ function init(){
    return h("div",{class:"room-card"},h("div",{},h("b",{},r.id)," ",i===0?h("span",{class:"b b-ok"},"Best match"):"",
      h("div",{},`${r.building}, ${r.type}, ${r.cap} seats (${r.cap-ev.att} spare)`),
      h("small",{class:"muted"},p.error?"":`Estimated people at that time: ${p.pred}`)),
-    h("button",{class:"pri",onclick:()=>{DB.schedules.push({...ev,id:"s"+Date.now(),room:r.id});clearRes();save();note(`Saved "${ev.name}" in ${r.id} (this browser only).`)}},"Assign this room"))});
+    h("button",{class:"pri",onclick:()=>{DB.schedules.push({...ev,id:"s"+Date.now(),room:r.id});clearRes();save();note(`Saved "${ev.name}" in ${r.id}.`)}},"Assign this room"))});
   mount("s-res",h("div",{},h("p",{class:ok.length?"":"err"},ok.length?`${ok.length} room${ok.length>1?"s":""} can host "${ev.name}" on ${when}:`:`No room available for this schedule. Please try a different day, time, or room type.`),cards))};
 
  $("r-add").onclick=()=>{const r={id:$("r-id").value.trim(),building:$("r-bld").value,type:$("r-type").value,cap:+$("r-cap").value,occ:0,equip:picked("r-equip")},e=[];
   if(!r.id)e.push("Room ID is required");else if(room(r.id))e.push("Room ID already exists");
   if(!BUILDINGS.includes(r.building))e.push("Choose a building");
   if(!Number.isInteger(r.cap)||r.cap<=0)e.push("Capacity must be a positive whole number");
-  if(e.length)return note(e.join(". "),true);DB.rooms.push(r);save();note("Room added (saved in this browser only).")};
+  if(e.length)return note(e.join(". "),true);DB.rooms.push(r);save();note("Room added.")};
 
  setInterval(()=>{if(cur==='dash'||cur==='env')render()},5000); // refresh the simulated temperatures
  const x=location.hash.slice(1);go(PAGES.includes(x)?x:"dash")}

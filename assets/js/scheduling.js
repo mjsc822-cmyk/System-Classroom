@@ -14,6 +14,8 @@ const SCHED={
  recommend(ev,rooms,schedules){return rooms.map(r=>({room:r,fails:this.check(r,ev,schedules),score:Math.round(100-(r.cap-ev.att)/r.cap*100)}))
   .sort((x,y)=>(x.fails.length>0)-(y.fails.length>0)||y.score-x.score)},
  validate(e){const x=[];if(!e.name)x.push("Enter the subject.");
+  if(!e.course)x.push("Enter the course, year and section.");
+  if(!e.prof)x.push("Enter the professor's name.");
   if(!Number.isInteger(e.att)||e.att<=0)x.push("Enter a whole number of students greater than zero.");
   const a=U.toMin(e.start),b=U.toMin(e.end);
   if(isNaN(a)||isNaN(b))x.push("Enter a start and end time.");else if(b<=a)x.push("The end time must be later than the start time.");
