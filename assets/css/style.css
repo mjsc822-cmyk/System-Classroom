@@ -56,3 +56,4 @@ button.link{border:none;background:none;padding:0;color:var(--blue);text-decorat
 tr.sel td{background:#dbeafe;border-top:2px solid var(--blue);border-bottom:2px solid var(--blue)}
 tr.sel td:first-child{border-left:2px solid var(--blue)}tr.sel td:last-child{border-right:2px solid var(--blue)}
 .box.sel{border:2px solid var(--blue);background:#f5f9ff}
+.eq-list{display:flex;flex-direction:column;gap:4px;margin:6px 0}
