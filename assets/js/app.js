@@ -2,6 +2,13 @@
 const {h}=U,$=id=>document.getElementById(id),PAGES=["dash","pred","sched","env","rooms"];
 let DB=Store.load(),cur="dash",sel=null;
 KNN.init(HISTORY);const EVAL=KNN.evaluate(HISTORY); // computed once; history never changes
+const fmtDate=iso=>{const p=String(iso||"").split("-");return p.length===3?`${p[1]}-${p[2]}-${p[0]}`:""}; // 2026-12-01 -> 12-01-2026
+const dayText=s=>s.kind==="temporary"?`${DAY_NAMES[s.day]} ${fmtDate(s.date)}`:DAY_NAMES[s.day];
+// Temporary schedules are removed automatically once their end time has passed.
+const endMs=s=>{const p=String(s.date||"").split("-").map(Number),m=U.toMin(s.end);return new Date(p[0],p[1]-1,p[2],Math.floor(m/60),m%60).getTime()};
+function purgeExpired(){const now=Date.now(),keep=DB.schedules.filter(s=>!(s.kind==="temporary"&&!(endMs(s)>now))),n=DB.schedules.length-keep.length;
+ if(n){DB.schedules=keep;Store.save(DB)}return n}
+function expireTemp(){const n=purgeExpired();if(n)note(`${n} temporary schedule${n>1?"s":""} ended and ${n>1?"were":"was"} removed automatically.`);return n}
 const room=id=>DB.rooms.find(r=>r.id===id);
 const mount=(id,n)=>$(id).replaceChildren(n);
 const cardsOf=l=>h("div",{class:"cards"},l.map(([t,v])=>h("div",{class:"card"},h("b",{},v),h("span",{},t))));
@@ -18,8 +25,9 @@ function dash(){
  const [y,m,d]=input.value.split("-").map(Number),dayIdx=(new Date(y,m-1,d).getDay()+6)%7,isToday=input.value===today; // Monday = 0
  const label=`${pad2(m)}-${pad2(d)}-${y} ${WEEKDAYS[dayIdx]}`;$("d-text").textContent=label;
  // A room is "Occupied" on a date when at least one schedule uses it on that weekday (weekends have none).
- const classesOf=r=>DB.schedules.filter(s=>s.room===r.id&&s.day===dayIdx).sort((a,b)=>U.toMin(a.start)-U.toMin(b.start));
- const students=DB.schedules.filter(s=>s.day===dayIdx&&room(s.room)).reduce((a,s)=>a+(+s.att||0),0);
+ const onDate=s=>s.kind==="temporary"?s.date===input.value:s.day===dayIdx; // temporary schedules only count on their own date
+ const classesOf=r=>DB.schedules.filter(s=>s.room===r.id&&onDate(s)).sort((a,b)=>U.toMin(a.start)-U.toMin(b.start));
+ const students=DB.schedules.filter(s=>onDate(s)&&room(s.room)).reduce((a,s)=>a+(+s.att||0),0);
  mount("cards",cardsOf([["Monitored rooms",DB.rooms.length],["Total occupancy",students]]));
  mount("util",U.table(["Room","Building","Capacity","Occupancy","Temperature"],DB.rooms.map(r=>{const use=classesOf(r),v=ENV.current(r.id);
   return[r.id,r.building,r.cap,
@@ -29,7 +37,7 @@ function dash(){
  if(!use.length)return $("occ-detail").replaceChildren();
  mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
   h("p",{},`Used ${use.length} time${use.length===1?"":"s"} on this day, ${use.reduce((a,s)=>a+(+s.att||0),0)} students in total.`),
-  U.table(["Subject","Course, year & section","Professor","Time","Students","Equipment Used"],use.map(s=>[s.name,s.course||"-",s.prof||"-",`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None"]))))}
+  U.table(["Subject","Course, year & section","Professor","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
 
 const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday"];
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
@@ -53,8 +61,8 @@ function sched(){
  const bad=rows.filter(s=>problems(s).length).length;
  mount("s-table",h("div",{},h("p",{class:"muted"},`${rows.length} schedule${rows.length===1?"":"s"}, `+(bad?`${bad} with a problem (shown in red).`:"no problems found.")),
   U.table(["Subject","Course, year & section","Professor","Day","Time","Students","Room","Status","Equipment Used",""],rows.map(s=>{const f=problems(s);
-   return[s.name,s.course||"-",s.prof||"-",DAY_NAMES[s.day],`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,s.room,f.length?h("span",{class:"err"},f.join("; ")):U.badge("OK"),(s.equip||[]).join(", ")||"None",
-    h("button",{class:"sm",onclick:()=>{DB.schedules=DB.schedules.filter(x=>x.id!==s.id);save()}},"Remove")]}),"No schedules yet.")))}
+   return[s.name,s.course||"-",s.prof||"-",[dayText(s)," ",U.badge(s.kind==="temporary"?"Temporary":"Permanent")],`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,s.room,f.length?h("span",{class:"err"},f.join("; ")):U.badge("OK"),(s.equip||[]).join(", ")||"None",
+    h("button",{class:"sm",onclick:()=>{if(s.kind==="temporary"||confirm("Remove this permanent schedule?")){DB.schedules=DB.schedules.filter(x=>x.id!==s.id);save()}}},"Remove")]}),"No schedules yet.")))}
 
 function env(){
  mount("e-cards",h("div",{class:"cards"},DB.rooms.map(r=>{const v=ENV.current(r.id);
@@ -64,7 +72,7 @@ function env(){
 function detail(){const r=room(sel);$("r-detail").classList.toggle("sel",!!r);if(!r)return mount("r-detail",h("p",{class:"muted"},"Select a room to see its details."));
  const ss=DB.schedules.filter(s=>s.room===r.id);
  mount("r-detail",h("div",{},h("h3",{},r.id),h("p",{},`${r.building}, ${r.type}, capacity ${r.cap}`),
-  h("p",{},"Equipment: "+(r.equip.join(", ")||"none")),U.table(["Subject","Day","Time"],ss.map(s=>[s.name,DAYS[s.day],s.start+"-"+s.end]),"No scheduled activities.")))}
+  h("p",{},"Equipment: "+(r.equip.join(", ")||"none")),U.table(["Subject","Day","Time"],ss.map(s=>[s.name,dayText(s)+(s.kind==="temporary"?" (Temporary)":""),s.start+"-"+s.end]),"No scheduled activities.")))}
 function rooms(){const q=$("f-q").value.trim().toLowerCase(),t=$("f-type").value,b=$("f-bld").value;
  const L=DB.rooms.filter(r=>(!q||r.id.toLowerCase().includes(q))&&(!t||r.type===t)&&(!b||r.building===b));
  mount("r-table",U.table(["Room","Building","Room type","Capacity","",""],L.map(r=>[r.id,r.building,r.type,r.cap,
@@ -106,10 +114,11 @@ function init(){
    h("p",{},h("b",{},"Room Status: "),h("span",{class:"b b-"+lv},st)),
    h("p",{class:"muted"},"The result is an estimate based on previous room occupancy records. It is not an actual headcount.")))};
 
- $("s-check").onclick=()=>{const ev={name:$("s-name").value.trim(),course:$("s-course").value.trim(),prof:$("s-prof").value.trim(),day:+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
+ $("s-check").onclick=()=>{const kind=document.querySelector('input[name="s-kind"]:checked').value,date=$("s-date").value,dm=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const ev={name:$("s-name").value.trim(),kind,date:kind==="temporary"?date:"",course:$("s-course").value.trim(),prof:$("s-prof").value.trim(),day:kind==="temporary"?(dm?(new Date(+dm[1],+dm[2]-1,+dm[3]).getDay()+6)%7:-1):+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
   const er=SCHED.validate(ev);if(er.length)return mount("s-res",h("p",{class:"err",role:"alert"},er.join(" ")));
   const rec=SCHED.recommend(ev,DB.rooms,DB.schedules),ok=rec.filter(x=>!x.fails.length);
-  const when=`${DAY_NAMES[ev.day]}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`;
+  const when=`${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`;
   const cards=ok.map((x,i)=>{const p=KNN.predict({type:x.room.type,cap:x.room.cap,day:ev.day,hour:Math.floor(U.toMin(ev.start)/60),sched:1,size:ev.att},HISTORY),r=x.room;
    return h("div",{class:"room-card"},h("div",{},h("b",{},r.id)," ",i===0?h("span",{class:"b b-ok"},"Best match"):"",
      h("div",{},`${r.building}, ${r.type}, ${r.cap} seats (${r.cap-ev.att} spare)`),
@@ -123,6 +132,9 @@ function init(){
   if(!Number.isInteger(r.cap)||r.cap<=0)e.push("Capacity must be a positive whole number");
   if(e.length)return note(e.join(". "),true);DB.rooms.push(r);save();note("Room added.")};
 
- setInterval(()=>{if(cur==='dash'||cur==='env')render()},5000); // refresh the simulated temperatures
+ const syncKind=()=>{const t=document.querySelector('input[name="s-kind"]:checked').value==="temporary";$("s-date-wrap").hidden=!t;$("s-day-wrap").hidden=t;$("s-date").min=isoOf(new Date());if(t&&!$("s-date").value)$("s-date").value=isoOf(new Date())};
+ document.querySelectorAll('input[name="s-kind"]').forEach(r=>r.addEventListener("change",syncKind));
+ expireTemp();
+ setInterval(()=>{const n=expireTemp();if(n||cur==="dash"||cur==="env")render()},5000); // refresh temperatures; remove ended temporary schedules
  const x=location.hash.slice(1);go(PAGES.includes(x)?x:"dash")}
 init();

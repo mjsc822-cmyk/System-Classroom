@@ -14,6 +14,6 @@ const U={
  h(tag,a={},...k){const e=document.createElement(tag);
   for(const[n,v]of Object.entries(a))n==="class"?e.className=v:n.startsWith("on")?e.addEventListener(n.slice(2),v):e.setAttribute(n,v);
   k.flat().forEach(c=>e.append(c instanceof Node?c:String(c)));return e},
- badge(t){return U.h("span",{class:"b b-"+({Low:"ok",OK:"ok",Suitable:"ok",Moderate:"info","No data":"info",Full:"bad",Rejected:"bad"}[t]||"warn")},t)},
+ badge(t){return U.h("span",{class:"b b-"+({Low:"ok",OK:"ok",Suitable:"ok",Moderate:"info",Permanent:"info","No data":"info",Full:"bad",Rejected:"bad"}[t]||"warn")},t)},
  table(head,rows,empty="No records."){const h=U.h;if(!rows.length)return h("p",{class:"muted"},empty);
   return h("table",{},h("thead",{},h("tr",{},head.map(x=>h("th",{},x)))),h("tbody",{},rows.map(r=>h("tr",{},r.map(c=>h("td",{},c))))))}};
