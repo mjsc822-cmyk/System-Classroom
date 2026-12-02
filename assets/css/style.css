@@ -57,3 +57,4 @@ tr.sel td{background:#dbeafe;border-top:2px solid var(--blue);border-bottom:2px 
 tr.sel td:first-child{border-left:2px solid var(--blue)}tr.sel td:last-child{border-right:2px solid var(--blue)}
 .box.sel{border:2px solid var(--blue);background:#f5f9ff}
 .eq-list{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+.chat-input textarea{flex:1;min-width:0;font:inherit;font-size:16px;padding:6px;border:1px solid #b6c0d0;border-radius:6px;resize:none;max-height:90px;overflow-y:auto}
