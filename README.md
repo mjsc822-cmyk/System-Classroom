@@ -124,6 +124,4 @@ Rescheduling: When a schedule is changed, the assistant removes the old schedule
 
 Additional Features: Includes quick-question buttons, a 12-second timeout, automatic fallback to other Gemini models, and simple error messages.
 
-API Key: The assistant asks for a Gemini API key once. The key is stored only in the user's current browser.
-
 Layout: On laptops, the assistant appears as a floating chat window. On phones, it opens as a panel at the bottom of the screen.
