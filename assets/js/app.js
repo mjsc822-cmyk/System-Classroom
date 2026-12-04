@@ -29,15 +29,14 @@ function dash(){
  const classesOf=r=>DB.schedules.filter(s=>s.room===r.id&&onDate(s)).sort((a,b)=>U.toMin(a.start)-U.toMin(b.start));
  const students=DB.schedules.filter(s=>onDate(s)&&room(s.room)).reduce((a,s)=>a+(+s.att||0),0);
  mount("cards",cardsOf([["Monitored rooms",DB.rooms.length],["Total occupancy",students]]));
- mount("util",U.table(["Room","Building","Capacity","Occupancy","Temperature"],DB.rooms.map(r=>{const use=classesOf(r),v=ENV.current(r.id);
-  return[r.id,r.building,r.cap,
+ mount("util",U.table(["Room","Building","Room Type","Capacity","Occupancy","Temperature"],DB.rooms.map(r=>{const use=classesOf(r),v=ENV.current(r.id);
+  return[r.id,r.building,r.type,r.cap,
    use.length?[U.badge("Occupied")," ",h("button",{class:"link",onclick:()=>{dashSel=r.id;dash()}},"View details")]:"Not Occupied",
    isToday?[ENV.show(v)," ",tempBadge(ENV.state(v))]:"N/A"]}))); // temperature is shown for today only
  const r=room(dashSel),use=r?classesOf(r):[];
  if(!use.length)return $("occ-detail").replaceChildren();
  mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
-  h("p",{},`Used ${use.length} time${use.length===1?"":"s"} on this day, ${use.reduce((a,s)=>a+(+s.att||0),0)} students in total.`),
-  U.table(["Subject","Course, year & section","Professor","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
+  U.table(["Subject","Course, year & section","Professor","Room Type","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
 
 const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday"];
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM

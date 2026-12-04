@@ -178,7 +178,7 @@ const FIELDS=[["subject","Subject"],["course","Course, year & section"],["prof",
 const fieldLabel=(k,d)=>k==="day"?(d.kind==="temporary"?"Date (today, tomorrow, a weekday or MM-DD-YYYY)":"Day (Monday to Friday)"):FIELDS.find(f=>f[0]===k)[1];
 const fieldNo=k=>FIELDS.findIndex(f=>f[0]===k)+1;
 const EXAMPLE={permanent:"Intro to Programming, BSCS - 1D, Prof. Reyes, Monday, 9:00 AM to 11:00 AM, 35, Computer Lab",temporary:"Quiz 1, BSIT - 1A, Prof. Reyes, Friday, 2:00 PM to 3:00 PM, 25, Lecture"};
-const ASK_KIND="Step 1 of 3 - Schedule type\nIs this a permanent or a temporary schedule?\nPermanent: repeats every week until you remove it.\nTemporary: one day only (urgent meeting, quiz or extra lecture), removed automatically after its end time.";
+const ASK_KIND="Choose a Schedule Type\n\nPermanent: Repeats every week until you decide to remove it.\n\nTemporary: Only happens once. It will be automatically removed after its set time ends.";
 const bookingIntent=t=>/\b(assign|book|reserve|find (me )?a room|need a room|get a room)\b/i.test(t)&&!/\b(re-?schedule|move|change|transfer|postpone)\b/i.test(t);
 const has=(d,k)=>k==="time"?!!(d.start&&d.end):k==="day"?(d.kind==="temporary"?!!d.date:d.day>=0):k==="students"?d.att>0:k==="subject"?!!d.name:!!d[k];
 const missingKeys=d=>FIELDS.map(f=>f[0]).filter(k=>!has(d,k));
@@ -228,7 +228,7 @@ function startWizard(pre){wiz={data:{...pre},step:null,notes:[]};const d=wiz.dat
  if(d.kind)got.push(d.kind+" schedule");if(d.name)got.push("subject "+d.name);if(d.course)got.push("course "+d.course);if(d.prof)got.push("professor "+d.prof);
  if(d.kind==="temporary"&&d.date)got.push(dayText(d));else if(d.day>=0)got.push(DAY_NAMES[d.day]);
  if(d.start)got.push(U.clock12(d.start)+" - "+U.clock12(d.end));if(d.att)got.push(d.att+" students");if(d.type)got.push(d.type+" room");
- addMsg("bot","Let's assign a room. Type cancel at any time to stop."+(got.length?`\nSo far I have: ${got.join(", ")}.`:""));nextStep()}
+ addMsg("bot","Sure, let's assign a room. You can type cancel anytime."+(got.length?`\nSo far I have: ${got.join(", ")}.`:""));nextStep()}
 const summary=d=>["Got it:","Subject: "+d.name,"Course: "+d.course,"Professor: "+d.prof,`${d.kind==="temporary"?"Temporary":"Permanent"} schedule: ${dayText(d)}, ${U.clock12(d.start)} - ${U.clock12(d.end)}`,"Students: "+d.att,"Room type: "+d.type].join("\n");
 function nextStep(){const d=wiz.data,notes=wiz.notes.splice(0);
  if(d.att>maxCap()){notes.push(`No room can seat ${d.att} students (the largest room seats ${maxCap()}).`);delete d.att}
@@ -237,9 +237,9 @@ function nextStep(){const d=wiz.data,notes=wiz.notes.splice(0);
  if(!d.kind){wiz.step="kind";addMsg("bot",lead+ASK_KIND);return setChips(["Permanent","Temporary","Cancel"])}
  const miss=missingKeys(d);
  if(miss.length){wiz.step="details";const list=miss.map(k=>`${fieldNo(k)}. ${fieldLabel(k,d)}`).join("\n");
-  addMsg("bot",lead+"Step 2 of 3 - Class details\n"+(miss.length===FIELDS.length?"Send these in ONE message, separated by commas:\n"+list+"\n\nExample:\n"+EXAMPLE[d.kind]:"I still need:\n"+list+"\nSend only these, separated by commas, in this order."));
+  addMsg("bot",lead+(miss.length===FIELDS.length?"Please send these details in one message, separated by commas:\n"+list+"\n\nExample:\n"+EXAMPLE[d.kind]:"I still need:\n"+list+"\n\nPlease send only these, separated by commas."));
   return setChips(["Cancel"])}
- if(d.equip===undefined){wiz.step="equipAsk";addMsg("bot",lead+summary(d)+"\n\nStep 3 of 3 - Equipment\nDo you need any equipment?");return setChips(["Yes","No","Cancel"])}
+ if(d.equip===undefined){wiz.step="equipAsk";addMsg("bot",lead+summary(d)+"\n\nDo you need any equipment?");return setChips(["Yes","No","Cancel"])}
  finishWizard()}
 function askEquipPick(){const card=h("div",{class:"msg bot"},"Choose the equipment you need:",h("div",{class:"eq-list"},EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))),h("button",{class:"pri sm"},"Confirm equipment"));
  card.querySelector("button").onclick=()=>{const p=[...card.querySelectorAll("input:checked")].map(i=>i.value);card.querySelectorAll("input,button").forEach(x=>x.disabled=true);send(p.length?p.join(", "):"none")};
@@ -279,7 +279,7 @@ function readDetails(text){const d=wiz.data,out=[],bad=[],raw={};
  if(!rest.length&&!Object.keys(raw).length)out.push("I could not read any details from that message.");
  return out}
 function wizardInput(text){
- if(/^\s*(cancel|stop|never ?mind|exit|quit)\b/i.test(text)){wiz=null;setChips([]);addMsg("bot","Room assignment cancelled. Nothing was saved.");return}
+ if(/^\s*(cancel|stop|never ?mind|exit|quit)\b/i.test(text)){wiz=null;setChips([]);addMsg("bot","Okay, cancelled. Nothing was saved.");return}
  const d=wiz.data;
  switch(wiz.step){
   case"kind":{const x=prefillFrom(text,""),k=x.kind||(/\b(perm|regular|weekly)/i.test(text)?"permanent":/\b(temp|urgent|one)/i.test(text)?"temporary":"");
@@ -299,8 +299,8 @@ function wizardInput(text){
  nextStep()}
 function finishWizard(){const d=wiz.data;wiz=null;setChips([]);
  const ev={name:d.name,course:d.course,prof:d.prof,kind:d.kind,date:d.kind==="temporary"?d.date:"",day:d.day,start:d.start,end:d.end,att:d.att,type:d.type,equip:d.equip},r=createSchedule(ev);
- if(r.success){reportAction("book",r);addMsg("bot",ev.kind==="temporary"?"Done. You can also remove this temporary schedule yourself in the Room Scheduling tab.":"Done. It stays until you remove it in the Room Scheduling tab.")}
- else addMsg("bot",`${r.errors.length===1&&/^No room available/.test(r.errors[0])?`No ${ev.type} room is free on ${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)} for ${ev.att} students${ev.equip.length?" with "+ev.equip.join(", "):""}.`:r.errors.join(" ")}\nNothing was saved. Try a different day, time, room type or equipment: type "assign room" to start again.`,"err")}
+ if(r.success){reportAction("book",r);addMsg("bot",ev.kind==="temporary"?"Done! You can also remove it yourself in the Room Scheduling tab.":"Done! You can remove it anytime in the Room Scheduling tab.")}
+ else addMsg("bot",`${r.errors.length===1&&/^No room available/.test(r.errors[0])?`No ${ev.type} room is free on ${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)} for ${ev.att} students${ev.equip.length?" with "+ev.equip.join(", "):""}.`:r.errors.join(" ")}\nNothing was saved. Try a different time, room type or equipment, then type "assign room" to start again.`,"err")}
 
 function chatInit(){const open=v=>{$("chat-panel").hidden=!v;$("chat-toggle").setAttribute("aria-expanded",String(v));if(v)$("chat-text").focus()};
  $("chat-toggle").onclick=()=>open($("chat-panel").hidden);$("chat-close").onclick=()=>open(false);
