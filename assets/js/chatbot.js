@@ -151,6 +151,7 @@ async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").
  if(text.toLowerCase()==="/resetkey"){localStorage.removeItem(GEMINI_KEY_STORAGE);addMsg("bot","Saved API key cleared. Send a message to enter a new key.");return}
  if(wiz){wizardInput(text);return} // a booking is in progress: the website handles the answers
  if(bookingIntent(text)){startWizard(prefillFrom(text));return}
+ if(availabilityIntent(text)){showAvailability(text);return} // answered by the website, no Gemini call
  const apiKey=getGeminiApiKey();
  if(!apiKey){addMsg("bot","No Gemini API key entered. Send a message again to enter your key.","err");return}
  busy=true;$("chat-send").disabled=true;const typing=addMsg("bot","Thinking...","typing"),turn=[{role:"user",parts:[{text}]}];
@@ -230,6 +231,9 @@ function startWizard(pre){wiz={data:{...pre},step:null,notes:[]};const d=wiz.dat
  if(d.start)got.push(U.clock12(d.start)+" - "+U.clock12(d.end));if(d.att)got.push(d.att+" students");if(d.type)got.push(d.type+" room");
  addMsg("bot","Sure, let's assign a room. You can type cancel anytime."+(got.length?`\nSo far I have: ${got.join(", ")}.`:""));nextStep()}
 const summary=d=>["Got it:","Subject: "+d.name,"Course: "+d.course,"Professor: "+d.prof,`${d.kind==="temporary"?"Temporary":"Permanent"} schedule: ${dayText(d)}, ${U.clock12(d.start)} - ${U.clock12(d.end)}`,"Students: "+d.att,"Room type: "+d.type].join("\n");
+// Rooms of the chosen type that are big enough and free at that time, and the equipment they have.
+function fitRooms(d){purgeExpired();const ev={kind:d.kind,date:d.kind==="temporary"?d.date:"",day:d.day,start:d.start,end:d.end,att:d.att,type:d.type,equip:[]};return DB.rooms.filter(r=>!SCHED.check(r,ev,DB.schedules).length)}
+const notAvail=(no)=>`${no.join(", ")} isn't available in these rooms. Available: ${wiz.avail.join(", ")}.`;
 function nextStep(){const d=wiz.data,notes=wiz.notes.splice(0);
  if(d.att>maxCap()){notes.push(`No room can seat ${d.att} students (the largest room seats ${maxCap()}).`);delete d.att}
  const bad=checkTemp(d);if(bad)notes.push(bad);
@@ -239,9 +243,13 @@ function nextStep(){const d=wiz.data,notes=wiz.notes.splice(0);
  if(miss.length){wiz.step="details";const list=miss.map(k=>`${fieldNo(k)}. ${fieldLabel(k,d)}`).join("\n");
   addMsg("bot",lead+(miss.length===FIELDS.length?"Please send these details in one message, separated by commas:\n"+list+"\n\nExample:\n"+EXAMPLE[d.kind]:"I still need:\n"+list+"\n\nPlease send only these, separated by commas."));
   return setChips(["Cancel"])}
- if(d.equip===undefined){wiz.step="equipAsk";addMsg("bot",lead+summary(d)+"\n\nDo you need any equipment?");return setChips(["Yes","No","Cancel"])}
+
+ if(d.equip===undefined){const rooms=fitRooms(d);wiz.avail=EQUIP.filter(q=>rooms.some(r=>r.equip.includes(q)));
+  if(!rooms.length){d.equip=[];return finishWizard()} // nothing fits: say so now instead of asking about equipment
+  if(!wiz.avail.length){addMsg("bot",lead+summary(d)+"\n\nThese rooms have no extra equipment.");d.equip=[];return finishWizard()}
+  wiz.step="equipAsk";addMsg("bot",lead+summary(d)+"\n\nDo you need any equipment?\nAvailable: "+wiz.avail.join(", "));return setChips(["Yes","No","Cancel"])}
  finishWizard()}
-function askEquipPick(){const card=h("div",{class:"msg bot"},"Choose the equipment you need:",h("div",{class:"eq-list"},EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))),h("button",{class:"pri sm"},"Confirm equipment"));
+function askEquipPick(){const card=h("div",{class:"msg bot"},"Choose the equipment you need:",h("div",{class:"eq-list"},EQUIP.filter(q=>wiz.avail.includes(q)).map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))),h("button",{class:"pri sm"},"Confirm equipment"));
  card.querySelector("button").onclick=()=>{const p=[...card.querySelectorAll("input:checked")].map(i=>i.value);card.querySelectorAll("input,button").forEach(x=>x.disabled=true);send(p.length?p.join(", "):"none")};
  $("chat-log").append(card);$("chat-log").scrollTop=$("chat-log").scrollHeight;setChips(["No equipment","Cancel"])}
 // ----- reading the class details sent in one message -----
@@ -291,16 +299,35 @@ function wizardInput(text){
   case"equipAsk":
    if(/^\s*(y|yes|yeah|yep|sure|oo|i need|need)\b/i.test(text)){wiz.step="equipPick";return askEquipPick()}
    if(/^\s*(n|no|nope|none|nah|skip|wala|not needed|no need)\b/i.test(text)){d.equip=[];break}
-   if(parseEquip(text).length){d.equip=parseEquip(text);break}
+   if(parseEquip(text).length){const eq=parseEquip(text),no=eq.filter(q=>!wiz.avail.includes(q));if(no.length)return addMsg("bot",notAvail(no),"err");d.equip=eq;break}
    return addMsg("bot","Please answer Yes or No.","err");
   case"equipPick":{const eq=parseEquip(text);
-   if(eq.length)d.equip=eq;else if(/^\s*(n|no|none|nothing|skip|no equipment)\b/i.test(text))d.equip=[];
-   else return addMsg("bot","Please tick the boxes above, or type equipment names such as Projector, TV.","err");break}}
+   if(eq.length){const no=eq.filter(q=>!wiz.avail.includes(q));if(no.length)return addMsg("bot",notAvail(no),"err");d.equip=eq}else if(/^\s*(n|no|none|nothing|skip|no equipment)\b/i.test(text))d.equip=[];
+   else return addMsg("bot",`Please tick the boxes above, or type equipment names such as ${wiz.avail.slice(0,2).join(", ")}.`,"err");break}}
  nextStep()}
 function finishWizard(){const d=wiz.data;wiz=null;setChips([]);
  const ev={name:d.name,course:d.course,prof:d.prof,kind:d.kind,date:d.kind==="temporary"?d.date:"",day:d.day,start:d.start,end:d.end,att:d.att,type:d.type,equip:d.equip},r=createSchedule(ev);
  if(r.success){reportAction("book",r);addMsg("bot",ev.kind==="temporary"?"Done! You can also remove it yourself in the Room Scheduling tab.":"Done! You can remove it anytime in the Room Scheduling tab.")}
  else addMsg("bot",`${r.errors.length===1&&/^No room available/.test(r.errors[0])?`No ${ev.type} room is free on ${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)} for ${ev.att} students${ev.equip.length?" with "+ev.equip.join(", "):""}.`:r.errors.join(" ")}\nNothing was saved. Try a different time, room type or equipment, then type "assign room" to start again.`,"err")}
+
+// ---------- 6. "What rooms are available?" (today by default, or the day/date asked) ----------
+const availabilityIntent=t=>/\b(available|vacant|free|open)\b/i.test(t)&&/\brooms?\b/i.test(t)&&!bookingIntent(t);
+function showAvailability(text){purgeExpired();
+ const x=prefillFrom(text,""),today=isoOf(new Date()),iso=parseDate(text)||today,idx=weekdayOf(iso);
+ const label=`${WEEKDAYS[idx]} ${fmtDate(iso)}${iso===today?" (today)":""}`,timed=!!(x.start&&x.end);
+ // schedules that use a room on that date: permanent ones by weekday, temporary ones by date
+ const booked=r=>DB.schedules.filter(s=>s.room===r.id&&(s.kind==="temporary"?s.date===iso:s.day===idx)).sort((a,b)=>U.toMin(a.start)-U.toMin(b.start));
+ let rooms=DB.rooms.filter(r=>(!x.type||r.type===x.type)&&(!x.att||r.cap>=x.att));
+ if(timed)rooms=rooms.filter(r=>!booked(r).some(s=>U.overlap(U.toMin(x.start),U.toMin(x.end),U.toMin(s.start),U.toMin(s.end))));
+ const line=r=>`${r.id} - ${r.type}, ${r.cap} seats`,head=`Available ${x.type?x.type+" ":""}rooms on ${label}${timed?", "+U.clock12(x.start)+" - "+U.clock12(x.end):""}${x.att?` (at least ${x.att} seats)`:""}:`;
+ const out=[head];
+ if(!rooms.length)out.push("","No rooms found.");
+ else if(timed)out.push("",...rooms.map(line));
+ else{const free=rooms.filter(r=>!booked(r).length),part=rooms.filter(r=>booked(r).length);
+  if(free.length)out.push("","Free all day:",...free.map(line));
+  if(part.length)out.push("","Free except these times:",...part.map(r=>`${line(r)} (booked ${booked(r).map(s=>U.clock12(s.start)+" - "+U.clock12(s.end)).join(", ")})`))}
+ if(idx>4)out.push("","No classes are scheduled on weekends.");
+ addMsg("bot",out.join("\n"))}
 
 function chatInit(){const open=v=>{$("chat-panel").hidden=!v;$("chat-toggle").setAttribute("aria-expanded",String(v));if(v)$("chat-text").focus()};
  $("chat-toggle").onclick=()=>open($("chat-panel").hidden);$("chat-close").onclick=()=>open(false);
