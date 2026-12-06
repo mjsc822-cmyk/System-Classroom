@@ -20,10 +20,9 @@ let busy=false, preferredModel=0;const turns=[];
 
 // ---------- 1. Live website data, sent with every message ----------
 function siteState(){return JSON.stringify({
- rooms:DB.rooms.map(r=>{const t=ENV.current(r.id);return{id:r.id,building:r.building,type:r.type,capacity:r.cap,equipment:r.equip,occ:r.occ,temp_c:t,temp_status:ENV.state(t)}}),
+ rooms:DB.rooms.map(r=>{const t=ENV.current(r.id);return{id:r.id,building:r.building,type:r.type,capacity:r.cap,equipment:r.equip,temp_c:t,temp_status:ENV.state(t)}}),
  schedules:DB.schedules.map(s=>({subject:s.name,course:s.course||"",professor:s.prof||"",schedule_type:s.kind||"permanent",date:s.date||"",day:DAY_NAMES[s.day],start:s.start,end:s.end,students:s.att,room:s.room,equipment:s.equip||[]})),
- room_types:TYPES,equipment_options:EQUIP,
- prediction_eval:{test_records:EVAL.n,mae:+EVAL.mae.toFixed(2),rmse:+EVAL.rmse.toFixed(2)}})}
+ room_types:TYPES,equipment_options:EQUIP})}
 function systemText(){return `You are the assistant of "Campus Space Intelligence", a room-management website. All data is simulated.
 Rules:
 - Answer only from the site data below or from tool results. Never invent rooms, schedules or temperatures.
@@ -33,13 +32,15 @@ Rules:
 - To move or change an EXISTING class (reschedule) use reschedule_room with the subject and professor name. It deletes the old schedule and saves the new one. Never use start_room_booking for that and never create a second schedule for the same class. Anything the user does not change stays as it was.
 - Say a room was assigned or changed only if the tool returned success. If it fails, explain why in plain words and say nothing was changed.
 - The website already shows a confirmation card after a booking, so reply in one short sentence.
-- Tool times are 24-hour HH:MM; show times to the user like 8:00 AM. Days are Monday to Friday.
+- You cannot give occupancy predictions or estimates. If asked, say you can't help with that.
+- When you must refuse something, give the one main reason in a short sentence.
+- Tool times are 24-hour HH:MM; show times to the user like 8:00 AM. Days are Monday to Saturday.
 - Reply in short plain text, no markdown. Use short sentences, and put each room or schedule on its own line.
 SITE DATA:
 ${siteState()}`}
 
 // ---------- 2. Tools the model can call ----------
-const timeProp={type:"string",description:"24-hour time HH:MM, for example 14:30"},dayProp={type:"string",description:"Monday, Tuesday, Wednesday, Thursday or Friday"};
+const timeProp={type:"string",description:"24-hour time HH:MM, for example 14:30"},dayProp={type:"string",description:"Monday, Tuesday, Wednesday, Thursday, Friday or Saturday"};
 const equipProp={type:"array",items:{type:"string",enum:EQUIP}};
 const DECLS=[
  {name:"get_available_rooms",description:"List rooms that match the filters. If day, start_time and end_time are all given, only rooms free at that time are listed as available. Set min_capacity to the number of students.",
@@ -48,8 +49,7 @@ const DECLS=[
   parameters:{type:"object",properties:{schedule_type:{type:"string",enum:["permanent","temporary"]},date:{type:"string",description:"YYYY-MM-DD, for a temporary schedule"},subject:{type:"string"},course:{type:"string",description:"Course, year and section, e.g. BSCS - 1D"},professor:{type:"string"},day:dayProp,start_time:timeProp,end_time:timeProp,students:{type:"integer"},room_type:{type:"string",enum:TYPES}}}},
  {name:"reschedule_room",description:"Change an EXISTING class: finds the user's saved schedule by subject and professor, deletes it and saves the new one in its place. Only give the fields that change.",
   parameters:{type:"object",properties:{subject:{type:"string",description:"Subject of the existing schedule"},professor:{type:"string",description:"Professor of the existing schedule"},course:{type:"string",description:"Only needed if the same subject has several courses"},new_day:dayProp,new_date:{type:"string",description:"YYYY-MM-DD, to move a temporary schedule to another date"},new_start_time:timeProp,new_end_time:timeProp,students:{type:"integer"},room_id:{type:"string",description:"Optional new room"},room_type:{type:"string",enum:TYPES},equipment:equipProp},required:["subject","professor"]}},
- {name:"predict_occupancy",description:"Estimate how many people will use a room, from past simulated records.",
-  parameters:{type:"object",properties:{room_id:{type:"string"},day:dayProp,time:timeProp,class_scheduled:{type:"boolean"},students:{type:"integer",description:"Expected students if a class is scheduled"}},required:["room_id","day","time","class_scheduled"]}}];
+];
 
 const weekdayOf=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||"");return m?(new Date(+m[1],+m[2]-1,+m[3]).getDay()+6)%7:-1}; // Monday = 0
 const nextDateOf=idx=>{const d=new Date();for(let i=0;i<8&&idx>=0;i++){if((d.getDay()+6)%7===idx)return isoOf(d);d.setDate(d.getDate()+1)}return""}; // next date (today included) that falls on a weekday
@@ -59,10 +59,20 @@ const norm=x=>String(x||"").toLowerCase().replace(/\s+/g," ").trim();
 const fail=errors=>({success:false,errors,note:"Nothing was changed. Do not tell the user a room was assigned."});
 const eventFrom=a=>({name:String(a.subject||"").trim(),course:String(a.course||"").trim(),prof:String(a.professor||"").trim(),day:dayIdx(a.day),start:a.start_time,end:a.end_time,att:Number(a.students),type:a.room_type||"",equip:a.equipment||[]});
 // Choose the room: the named room if it fits, otherwise the best-fitting free room (preferId wins if it fits). Uses the same rules as the Room Scheduling tab, so a room with fewer seats than students is never chosen.
+// One short sentence with the main reason no room can be given.
+function whyNoRoom(ev,schedules){schedules=schedules||DB.schedules;
+ const when=`${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`,type=ev.type?ev.type+" ":"";
+ const ofType=DB.rooms.filter(r=>!ev.type||r.type===ev.type);
+ if(!ofType.length)return`There is no ${type}room.`;
+ const tmax=Math.max(...ofType.map(r=>r.cap));
+ if(ev.att>tmax)return`The largest ${type}room seats ${tmax}, but you need ${ev.att} seats.`;
+ const free=ofType.filter(r=>r.cap>=ev.att&&!SCHED.check(r,{...ev,equip:[]},schedules).length);
+ if(!free.length)return`All ${type}rooms that seat ${ev.att} are booked on ${when}.`;
+ return`No free ${type}room has ${(ev.equip||[]).join(" and ")}.`}
 function pickRoom(ev,wantedId,schedules,preferId){
- if(wantedId){const r=findRoom(wantedId);if(!r)return{errors:["Unknown room "+wantedId]};const f=SCHED.check(r,ev,schedules);return f.length?{errors:[`${r.id} does not fit: ${f.join("; ")}`]}:{room:r}}
+ if(wantedId){const r=findRoom(wantedId);if(!r)return{errors:["Unknown room "+wantedId]};const f=SCHED.check(r,ev,schedules);return f.length?{errors:[`${r.id} can't be used: ${f[0]}`]}:{room:r}}
  const ok=SCHED.recommend(ev,DB.rooms,schedules).filter(x=>!x.fails.length).map(x=>x.room);
- return ok.length?{room:ok.find(r=>r.id===preferId)||ok[0]}:{errors:["No room available for that schedule."]}}
+ return ok.length?{room:ok.find(r=>r.id===preferId)||ok[0]}:{errors:[whyNoRoom(ev,schedules)]}}
 // Save the schedule (deleting the one it replaces, if any), store it and redraw the page.
 function book(ev,r,replaceId){
  if(r.cap<ev.att)return fail([`${r.id} has only ${r.cap} seats for ${ev.att} students.`]); // last safety check
@@ -89,14 +99,10 @@ const TOOLS={
   const old=found[0],temp=old.kind==="temporary",date=temp?(/^\d{4}-\d{2}-\d{2}$/.test(a.new_date||"")?a.new_date:a.new_day?nextDateOf(dayIdx(a.new_day)):old.date):"",
    ev={name:old.name,course:old.course,prof:old.prof,kind:old.kind||"permanent",date,day:temp?weekdayOf(date):a.new_day?dayIdx(a.new_day):old.day,start:a.new_start_time||old.start,end:a.new_end_time||old.end,
    att:a.students?Number(a.students):old.att,type:a.room_type||old.type||"",equip:a.equipment||old.equip||[]};
-  const errs=SCHED.validate(ev);if(ev.day<0)errs.push("Day must be Monday to Friday.");if(errs.length)return fail([...errs,"The previous schedule was kept."]);
+  const errs=SCHED.validate(ev);if(ev.day<0)errs.push("Day must be Monday to Saturday.");if(errs.length)return fail([...errs,"The previous schedule was kept."]);
   const rest=DB.schedules.filter(s=>s.id!==old.id),p=pickRoom(ev,a.room_id,rest,old.room); // the old schedule no longer blocks its own time
   return p.errors?fail([...p.errors,"The previous schedule was kept."]):book(ev,p.room,old.id)},
- predict_occupancy(a){const r=findRoom(a.room_id),day=dayIdx(a.day),m=U.toMin(a.time),sc=a.class_scheduled?1:0,size=sc?Number(a.students):0;
-  if(!r)return{error:"Unknown room"};if(day<0||isNaN(m))return{error:"Need a valid day (Monday-Friday) and time"};
-  if(!Number.isInteger(size)||size<0||size>r.cap||(sc&&size<1))return{error:`Students must be a whole number from 1 to ${r.cap}`};
-  const res=KNN.predict({type:r.type,cap:r.cap,day,hour:Math.floor(m/60),sched:sc,size},HISTORY);if(res.error)return{error:res.error};
-  const u=U.util(res.pred,r.cap);return{room:r.id,estimated_people:res.pred,capacity:r.cap,utilization_percent:Math.round(u),status:predStatus(u),note:"Estimate from simulated records, not a headcount."}}};
+};
 const runTool=c=>{try{purgeExpired();return TOOLS[c.name]?TOOLS[c.name](c.args||{}):{error:"Unknown tool"}}catch(e){return{error:"Tool failed"}}};
 
 // ---------- 3. Calling Gemini (12s timeout + sticky working model) ----------
@@ -139,10 +145,10 @@ function friendly(e){
  return`Gemini error ${e.status}: ${String(e.message).slice(0,160)}`}
 
 // ---------- 4. Chat window ----------
-const TOOL_LABELS={get_available_rooms:"Checking available rooms...",reschedule_room:"Updating schedule...",predict_occupancy:"Estimating occupancy..."};
+const TOOL_LABELS={get_available_rooms:"Checking available rooms...",reschedule_room:"Updating schedule..."};
 // A confirmation (or failure) card written by the website itself from the saved data, so it is always correct.
 function reportAction(name,r){if(!r||!("success" in r))return;
- if(!r.success){addMsg("bot","Not saved: "+r.errors.join(" "),"err");return}
+ if(!r.success){addMsg("bot","Sorry, I can't save that.\nReason: "+r.errors.join(" "),"err");return}
  addMsg("bot",[r.replaced_previous?"Schedule updated (old one replaced)":`Schedule saved (${r.kind})`,`${r.subject}, ${r.course}, ${r.professor}`,
   `${r.kind==="temporary"?r.day+" "+fmtDate(r.date):r.day}, ${U.clock12(r.start)} - ${U.clock12(r.end)}`,`Room ${r.room} (${r.capacity} seats, ${r.students} students)`,
   ...(r.kind==="temporary"?[`Removed automatically after ${U.clock12(r.end)} on ${fmtDate(r.date)}.`]:[])].join("\n"),"ok")}
@@ -152,6 +158,7 @@ async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").
  if(wiz){wizardInput(text);return} // a booking is in progress: the website handles the answers
  if(bookingIntent(text)){startWizard(prefillFrom(text));return}
  if(availabilityIntent(text)){showAvailability(text);return} // answered by the website, no Gemini call
+ if(/\b(predict\w*|forecast\w*)\b/i.test(text)||/\b(estimate|expected)\b.*\b(occupancy|occupants|people)\b/i.test(text)){addMsg("bot","Sorry, I can't give occupancy predictions. I can list free rooms, assign or reschedule a class, and report temperatures.");return}
  const apiKey=getGeminiApiKey();
  if(!apiKey){addMsg("bot","No Gemini API key entered. Send a message again to enter your key.","err");return}
  busy=true;$("chat-send").disabled=true;const typing=addMsg("bot","Thinking...","typing"),turn=[{role:"user",parts:[{text}]}];
@@ -176,7 +183,7 @@ async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").
 // ---------- 5. Guided room booking in 3 steps: schedule type, class details (one message), equipment ----------
 let wiz=null; // while a booking is in progress: {data:{...}, step:"kind"|"details"|"equipAsk"|"equipPick", notes:[]}
 const FIELDS=[["subject","Subject"],["course","Course, year & section"],["prof","Professor name"],["day",""],["time","Start and end time"],["students","Number of students"],["type","Room type (Lecture, Computer Lab or Science Lab)"]];
-const fieldLabel=(k,d)=>k==="day"?(d.kind==="temporary"?"Date (today, tomorrow, a weekday or MM-DD-YYYY)":"Day (Monday to Friday)"):FIELDS.find(f=>f[0]===k)[1];
+const fieldLabel=(k,d)=>k==="day"?(d.kind==="temporary"?"Date (today, tomorrow, a day name or MM-DD-YYYY)":"Day (Monday to Saturday)"):FIELDS.find(f=>f[0]===k)[1];
 const fieldNo=k=>FIELDS.findIndex(f=>f[0]===k)+1;
 const EXAMPLE={permanent:"Intro to Programming, BSCS - 1D, Prof. Reyes, Monday, 9:00 AM to 11:00 AM, 35, Computer Lab",temporary:"Quiz 1, BSIT - 1A, Prof. Reyes, Friday, 2:00 PM to 3:00 PM, 25, Lecture"};
 const ASK_KIND="Choose a Schedule Type\n\nPermanent: Repeats every week until you decide to remove it.\n\nTemporary: Only happens once. It will be automatically removed after its set time ends.";
@@ -185,7 +192,7 @@ const has=(d,k)=>k==="time"?!!(d.start&&d.end):k==="day"?(d.kind==="temporary"?!
 const missingKeys=d=>FIELDS.map(f=>f[0]).filter(k=>!has(d,k));
 const maxCap=()=>Math.max(0,...DB.rooms.map(r=>r.cap));
 const parseKind=t=>/\b(temporary|temp|one[- ]?time|one[- ]?day|urgent|quiz|meeting|meetup|make-?up)\b/i.test(t)?"temporary":/\b(permanent|every week|weekly|regular|fixed)\b/i.test(t)?"permanent":"";
-function parseDay(t){const m=/\b(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?)\b/i.exec(t);return m?DAY_NAMES.findIndex(d=>d.slice(0,3).toLowerCase()===m[1].slice(0,3).toLowerCase()):-1}
+function parseDay(t){const m=/\b(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)\b/i.exec(t);return m?DAY_NAMES.findIndex(d=>d.slice(0,3).toLowerCase()===m[1].slice(0,3).toLowerCase()):-1}
 // "today", "tomorrow", "12-01-2026" (month-day-year), "2026-12-01" or a weekday name (the next one) -> "YYYY-MM-DD"
 function parseDate(t){let m;const mk=(y,mo,d)=>{const x=new Date(y,mo-1,d);return x.getFullYear()===y&&x.getMonth()===mo-1&&x.getDate()===d?isoOf(x):""};
  if(/\btoday\b/i.test(t))return isoOf(new Date());
@@ -222,7 +229,7 @@ function argsToDraft(a){const d={},day=dayIdx(a.day);
 function setChips(list){$("chat-chips").replaceChildren(...list.map(q=>h("button",{class:"chip",onclick:()=>send(q)},q)));$("chat-chips").hidden=!list.length}
 // A temporary schedule needs a weekday date that has not passed, and an end time that is still ahead.
 function checkTemp(d){if(d.kind!=="temporary")return"";const today=isoOf(new Date());
- if(d.date&&weekdayOf(d.date)>4){delete d.date;return"Rooms are scheduled Monday to Friday only, so please choose another date."}
+ if(d.date&&weekdayOf(d.date)>5){delete d.date;return"Rooms are scheduled Monday to Saturday only, so please choose another date."}
  if(d.date&&d.date<today){delete d.date;return"That date has already passed. Please choose today or a later date."}
  if(d.date&&d.end&&endMs({date:d.date,end:d.end})<=Date.now()){delete d.start;delete d.end;return"That time has already passed. Please enter a later time."}return""}
 function startWizard(pre){wiz={data:{...pre},step:null,notes:[]};const d=wiz.data,got=[];
@@ -235,7 +242,8 @@ const summary=d=>["Got it:","Subject: "+d.name,"Course: "+d.course,"Professor: "
 function fitRooms(d){purgeExpired();const ev={kind:d.kind,date:d.kind==="temporary"?d.date:"",day:d.day,start:d.start,end:d.end,att:d.att,type:d.type,equip:[]};return DB.rooms.filter(r=>!SCHED.check(r,ev,DB.schedules).length)}
 const notAvail=(no)=>`${no.join(", ")} isn't available in these rooms. Available: ${wiz.avail.join(", ")}.`;
 function nextStep(){const d=wiz.data,notes=wiz.notes.splice(0);
- if(d.att>maxCap()){notes.push(`No room can seat ${d.att} students (the largest room seats ${maxCap()}).`);delete d.att}
+ if(d.att>0){const cap=d.type?Math.max(0,...DB.rooms.filter(r=>r.type===d.type).map(r=>r.cap)):maxCap(); // too many students for any room: refuse and stop
+  if(d.att>cap){wiz=null;setChips([]);return addMsg("bot",`Sorry, I can't assign a room for ${d.att} students.\nReason: The largest ${d.type?d.type+" ":""}room seats ${cap}, but you need ${d.att} seats.`,"err")}}
  const bad=checkTemp(d);if(bad)notes.push(bad);
  const lead=notes.length?notes.join("\n")+"\n\n":"";
  if(!d.kind){wiz.step="kind";addMsg("bot",lead+ASK_KIND);return setChips(["Permanent","Temporary","Cancel"])}
@@ -260,8 +268,8 @@ function setField(d,k,v){v=v.trim();
   case"subject":if(!v)return"enter the subject";d.name=v.slice(0,60);return"";
   case"course":if(!v)return"enter the course, year and section";d.course=v.toUpperCase().slice(0,20);return"";
   case"prof":if(!v)return"enter the professor's name";d.prof=cleanProf(v).slice(0,40);return"";
-  case"day":if(d.kind==="temporary"){const dt=parseDate(v);if(!dt)return"use today, tomorrow, a weekday or MM-DD-YYYY";d.date=dt;d.day=weekdayOf(dt);return""}
-   {const di=parseDay(v);if(di<0)return"use Monday to Friday";d.day=di;return""}
+  case"day":if(d.kind==="temporary"){const dt=parseDate(v);if(!dt)return"use today, tomorrow, a day name or MM-DD-YYYY";d.date=dt;d.day=weekdayOf(dt);return""}
+   {const di=parseDay(v);if(di<0)return"use Monday to Saturday";d.day=di;return""}
   case"time":{const tm=parseTimes(v);if(!tm)return"use a range such as 9:00 AM to 11:00 AM";if(tm.end<=tm.start)return"the end time must be later than the start time";d.start=tm.start;d.end=tm.end;return""}
   case"students":{const m=/^\s*(\d{1,3})\s*(?:students?|pax|people)?\s*$/i.exec(v);if(!m||+m[1]<1)return"use a whole number such as 35";d.att=+m[1];return""}
   case"type":{const ty=parseType(v,true);if(!ty)return"choose Lecture, Computer Lab or Science Lab";d.type=ty;return""}}
@@ -308,7 +316,7 @@ function wizardInput(text){
 function finishWizard(){const d=wiz.data;wiz=null;setChips([]);
  const ev={name:d.name,course:d.course,prof:d.prof,kind:d.kind,date:d.kind==="temporary"?d.date:"",day:d.day,start:d.start,end:d.end,att:d.att,type:d.type,equip:d.equip},r=createSchedule(ev);
  if(r.success){reportAction("book",r);addMsg("bot",ev.kind==="temporary"?"Done! You can also remove it yourself in the Room Scheduling tab.":"Done! You can remove it anytime in the Room Scheduling tab.")}
- else addMsg("bot",`${r.errors.length===1&&/^No room available/.test(r.errors[0])?`No ${ev.type} room is free on ${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)} for ${ev.att} students${ev.equip.length?" with "+ev.equip.join(", "):""}.`:r.errors.join(" ")}\nNothing was saved. Try a different time, room type or equipment, then type "assign room" to start again.`,"err")}
+ else addMsg("bot",`Sorry, I can't assign this booking.\nReason: ${r.errors.join(" ")}`,"err")}
 
 // ---------- 6. "What rooms are available?" (today by default, or the day/date asked) ----------
 const availabilityIntent=t=>/\b(available|vacant|free|open)\b/i.test(t)&&/\brooms?\b/i.test(t)&&!bookingIntent(t);
@@ -326,7 +334,7 @@ function showAvailability(text){purgeExpired();
  else{const free=rooms.filter(r=>!booked(r).length),part=rooms.filter(r=>booked(r).length);
   if(free.length)out.push("","Free all day:",...free.map(line));
   if(part.length)out.push("","Free except these times:",...part.map(r=>`${line(r)} (booked ${booked(r).map(s=>U.clock12(s.start)+" - "+U.clock12(s.end)).join(", ")})`))}
- if(idx>4)out.push("","No classes are scheduled on weekends.");
+ if(idx>5)out.push("","No classes are scheduled on Sundays.");
  addMsg("bot",out.join("\n"))}
 
 function chatInit(){const open=v=>{$("chat-panel").hidden=!v;$("chat-toggle").setAttribute("aria-expanded",String(v));if(v)$("chat-text").focus()};
@@ -335,5 +343,5 @@ function chatInit(){const open=v=>{$("chat-panel").hidden=!v;$("chat-toggle").se
  $("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send($("chat-text").value)}if(e.key==="Escape")open(false)});
  $("chat-text").addEventListener("input",e=>{const x=e.target;x.style.height="auto";x.style.height=Math.min(x.scrollHeight,90)+"px"}); // grows up to 3 lines
  ["What rooms are available?","Assign a room for 30 students","What is the temperature in each room?"].forEach(q=>$("chat-chips").append(h("button",{class:"chip",onclick:()=>send(q)},q)));
- addMsg("bot","Hi! I can list free rooms, assign a room, estimate occupancy and report temperatures. All data on this site is simulated.")}
+ addMsg("bot","Hi! I can list free rooms, assign a room, reschedule a class and report temperatures. All data on this site is simulated.")}
 chatInit();

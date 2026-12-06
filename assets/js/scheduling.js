@@ -25,6 +25,6 @@ const SCHED={
   if(e.kind==="temporary"){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(e.date||"");
    if(!m)x.push("Choose the date for the temporary schedule.");
    else{const dt=new Date(+m[1],+m[2]-1,+m[3]);
-    if(dt.getDay()===0||dt.getDay()===6)x.push("Rooms are scheduled Monday to Friday only.");
+    if(dt.getDay()===0)x.push("Rooms are scheduled Monday to Saturday only.");
     else if(!isNaN(b)&&new Date(+m[1],+m[2]-1,+m[3],Math.floor(b/60),b%60)<=new Date())x.push("That time has already passed. Choose a later time or date.")}}
   return x}};

@@ -38,7 +38,7 @@ function dash(){
  mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
   U.table(["Subject","Course, year & section","Professor","Room Type","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
 
-const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday"];
+const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]; // rooms can be scheduled Monday to Saturday
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
 // Show the chosen room's capacity beside the room dropdown and cap the class-size field at it.
 function showCap(){const r=room($("pr-room").value);$("pr-cap").textContent=r?`Capacity: ${r.cap} people`:"";$("pr-size").max=r?r.cap:""}
@@ -85,7 +85,7 @@ function go(p){cur=p;location.hash=p;document.querySelectorAll(".page").forEach(
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));render();scrollTo(0,0)}
 
 function init(){
- fillSel("pr-day",["",0,1,2,3,4],["Select a day",...DAY_NAMES]);fillSel("s-day",[0,1,2,3,4],DAY_NAMES);fillSel("pr-hour",["",...HOURS],["Select a time",...HOURS.map(time12)]);
+ fillSel("pr-day",["",0,1,2,3,4],["Select a day",...DAY_NAMES.slice(0,5)]);fillSel("s-day",[0,1,2,3,4,5],DAY_NAMES);fillSel("pr-hour",["",...HOURS],["Select a time",...HOURS.map(time12)]);
  fillSel("f-bld",["",...BUILDINGS],["All buildings",...BUILDINGS]);fillSel("r-bld",BUILDINGS);
  fillSel("s-type",["",...TYPES],["Any",...TYPES]);fillSel("r-type",TYPES);fillSel("f-type",["",...TYPES],["All types",...TYPES]);
  ["s-equip","r-equip"].forEach(id=>$(id).append(...EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))));clearRes();
