@@ -36,7 +36,7 @@ function dash(){
  const r=room(dashSel),use=r?classesOf(r):[];
  if(!use.length)return $("occ-detail").replaceChildren();
  mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
-  U.table(["Subject","Course, year & section","Professor","Room Type","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
+  U.table(["Subject","Course, year & section","Teacher","Room Type","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
 
 const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]; // rooms can be scheduled Monday to Saturday
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
@@ -59,7 +59,7 @@ function sched(){
  const problems=s=>{const r=room(s.room);return r?SCHED.check(r,s,DB.schedules,s.id):["The assigned room no longer exists"]};
  const bad=rows.filter(s=>problems(s).length).length;
  mount("s-table",h("div",{},h("p",{class:"muted"},`${rows.length} schedule${rows.length===1?"":"s"}, `+(bad?`${bad} with a problem (shown in red).`:"no problems found.")),
-  U.table(["Subject","Course, year & section","Professor","Day","Time","Students","Room","Status","Equipment Used",""],rows.map(s=>{const f=problems(s);
+  U.table(["Subject","Course, year & section","Teacher","Day","Time","Students","Room","Status","Equipment Used",""],rows.map(s=>{const f=problems(s);
    return[s.name,s.course||"-",s.prof||"-",[dayText(s)," ",U.badge(s.kind==="temporary"?"Temporary":"Permanent")],`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,s.room,f.length?h("span",{class:"err"},f.join("; ")):U.badge("OK"),(s.equip||[]).join(", ")||"None",
     h("button",{class:"sm",onclick:()=>{if(s.kind==="temporary"||confirm("Remove this permanent schedule?")){DB.schedules=DB.schedules.filter(x=>x.id!==s.id);save()}}},"Remove")]}),"No schedules yet.")))}
 
@@ -118,10 +118,9 @@ function init(){
   const er=SCHED.validate(ev);if(er.length)return mount("s-res",h("p",{class:"err",role:"alert"},er.join(" ")));
   const rec=SCHED.recommend(ev,DB.rooms,DB.schedules),ok=rec.filter(x=>!x.fails.length);
   const when=`${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`;
-  const cards=ok.map((x,i)=>{const p=KNN.predict({type:x.room.type,cap:x.room.cap,day:ev.day,hour:Math.floor(U.toMin(ev.start)/60),sched:1,size:ev.att},HISTORY),r=x.room;
+  const cards=ok.map((x,i)=>{const r=x.room;
    return h("div",{class:"room-card"},h("div",{},h("b",{},r.id)," ",i===0?h("span",{class:"b b-ok"},"Best match"):"",
-     h("div",{},`${r.building}, ${r.type}, ${r.cap} seats (${r.cap-ev.att} spare)`),
-     h("small",{class:"muted"},p.error?"":`Estimated people at that time: ${p.pred}`)),
+     h("div",{},`${r.building}, ${r.type}, ${r.cap} seats (${r.cap-ev.att} spare)`)),
     h("button",{class:"pri",onclick:()=>{DB.schedules.push({...ev,id:"s"+Date.now(),room:r.id});clearRes();save();note(`Saved "${ev.name}" in ${r.id}.`)}},"Assign this room"))});
   mount("s-res",h("div",{},h("p",{class:ok.length?"":"err"},ok.length?`${ok.length} room${ok.length>1?"s":""} can host "${ev.name}" on ${when}:`:`No room available for this schedule. Please try a different day, time, or room type.`),cards))};
 

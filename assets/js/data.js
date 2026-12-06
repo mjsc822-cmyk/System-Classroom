@@ -4,17 +4,27 @@ const TYPES=["Lecture","Computer Lab","Science Lab"];
 const BUILDINGS=["Old Building","New Building"];
 const EQUIP=["Projector","Whiteboard","Computers","Lab Bench","Sound System","TV"];
 // occ = simulated current number of people in the room.
-const SAMPLE_ROOMS=[ // capacity rule: Computer Lab 40, Lecture 50, Science Lab 50
- {id:"OB-101",building:"Old Building",type:"Lecture",cap:50,equip:["Projector","Whiteboard"],occ:31},
- {id:"OB-102",building:"Old Building",type:"Lecture",cap:50,equip:["Whiteboard","TV"],occ:44},
- {id:"OB-201",building:"Old Building",type:"Computer Lab",cap:40,equip:["Computers","Projector"],occ:26},
- {id:"OB-202",building:"Old Building",type:"Science Lab",cap:50,equip:["Lab Bench"],occ:12},
- {id:"NB-101",building:"New Building",type:"Lecture",cap:50,equip:["Projector","Whiteboard"],occ:42},
- {id:"NB-102",building:"New Building",type:"Lecture",cap:50,equip:["Projector","Whiteboard","Sound System"],occ:35},
- {id:"NB-201",building:"New Building",type:"Computer Lab",cap:40,equip:["Computers","Projector"],occ:18},
- {id:"NB-202",building:"New Building",type:"Computer Lab",cap:40,equip:["Computers","TV"],occ:35},
- {id:"NB-301",building:"New Building",type:"Science Lab",cap:50,equip:["Lab Bench","Projector"],occ:9},
- {id:"NB-302",building:"New Building",type:"Lecture",cap:50,equip:["Projector","Sound System"],occ:40}];
+// 15 rooms: 5 Computer Labs, 3 Science Labs, 7 Lecture Rooms (7 in the Old Building, 8 in the New Building).
+// Capacity rule: Computer Lab 40, Lecture 50, Science Lab 50. Every room of a type has the same equipment:
+//   Computer Lab = Whiteboard, Projector, Computers, Sound System, TV
+//   Science Lab  = Lab Bench, Whiteboard, Projector, TV
+//   Lecture      = Whiteboard, Projector, TV, Sound System
+const SAMPLE_ROOMS=[
+ {id:"OB-101",building:"Old Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:31},
+ {id:"OB-102",building:"Old Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:44},
+ {id:"OB-103",building:"Old Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:27},
+ {id:"OB-104",building:"Old Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:38},
+ {id:"OB-201",building:"Old Building",type:"Computer Lab",cap:40,equip:["Whiteboard","Projector","Computers","Sound System","TV"],occ:26},
+ {id:"OB-202",building:"Old Building",type:"Computer Lab",cap:40,equip:["Whiteboard","Projector","Computers","Sound System","TV"],occ:33},
+ {id:"OB-301",building:"Old Building",type:"Science Lab",cap:50,equip:["Lab Bench","Whiteboard","Projector","TV"],occ:12},
+ {id:"NB-101",building:"New Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:42},
+ {id:"NB-102",building:"New Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:35},
+ {id:"NB-103",building:"New Building",type:"Lecture",cap:50,equip:["Whiteboard","Projector","TV","Sound System"],occ:40},
+ {id:"NB-201",building:"New Building",type:"Computer Lab",cap:40,equip:["Whiteboard","Projector","Computers","Sound System","TV"],occ:18},
+ {id:"NB-202",building:"New Building",type:"Computer Lab",cap:40,equip:["Whiteboard","Projector","Computers","Sound System","TV"],occ:35},
+ {id:"NB-203",building:"New Building",type:"Computer Lab",cap:40,equip:["Whiteboard","Projector","Computers","Sound System","TV"],occ:22},
+ {id:"NB-301",building:"New Building",type:"Science Lab",cap:50,equip:["Lab Bench","Whiteboard","Projector","TV"],occ:9},
+ {id:"NB-302",building:"New Building",type:"Science Lab",cap:50,equip:["Lab Bench","Whiteboard","Projector","TV"],occ:28}];
 // day: 0=Mon..4=Fri. One schedule for each day.
 const SAMPLE_SCHEDULES=[
  {id:"s1",name:"Intro to Programming",course:"BSCS - 1D",prof:"Prof. Reyes",day:0,start:"08:00",end:"10:00",att:35,type:"Computer Lab",equip:["Computers"],room:"OB-201"},
