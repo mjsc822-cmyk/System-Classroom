@@ -2,15 +2,43 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Campus Space Intelligence</title><link rel="stylesheet" href="assets/css/style.css"></head>
 <body>
-<header><h1>AI-Based Campus Space Intelligence System</h1>
+<!-- Sign-in screen: shown until someone logs in (see assets/js/auth.js) -->
+<section id="auth" class="auth" aria-label="Sign in">
+<div class="box auth-card">
+<h1>AI-Based Campus Space Intelligence System</h1>
+<h2 id="auth-title">Log in</h2>
+<form id="login-form" novalidate>
+<p id="login-ok" class="ok-msg" role="status"></p>
+<label for="login-id">Username<input id="login-id" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label for="login-pw">Password<input id="login-pw" type="password" autocomplete="current-password"></label>
+<label class="chk" for="login-show"><input id="login-show" type="checkbox">Show password</label>
+<label class="chk" for="login-keep"><input id="login-keep" type="checkbox">Keep me signed in</label>
+<p id="login-msg" class="err" role="alert"></p>
+<button type="submit" class="pri">Log in</button>
+</form>
+<form id="reg-form" novalidate hidden>
+<label for="reg-fullname">Full name<input id="reg-fullname" autocomplete="name"></label>
+<label for="reg-user">Username<input id="reg-user" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label for="reg-pw">Password<input id="reg-pw" type="password" autocomplete="new-password"></label>
+<label for="reg-pw2">Confirm password<input id="reg-pw2" type="password" autocomplete="new-password"></label>
+<label class="chk" for="reg-show"><input id="reg-show" type="checkbox">Show passwords</label>
+<p id="reg-msg" class="err" role="alert"></p>
+<button type="submit" class="pri">Create account</button>
+</form>
+<p id="sw-reg" class="auth-switch">Don't have an account? <button id="to-reg" type="button" class="link">Register</button></p>
+<p id="sw-login" class="auth-switch" hidden>Already have an account? <button id="to-login" type="button" class="link">Log in</button></p>
+</div></section>
+
+<div id="app" hidden>
+<header><div class="head-top"><h1>AI-Based Campus Space Intelligence System</h1>
+<div class="userbar"><span>Signed in as <b id="user-name"></b></span><button id="logout" type="button" class="sm">Log out</button></div></div>
 <nav><button data-p="dash">Dashboard</button><button data-p="sched">Room Scheduling</button><button data-p="rooms">Room Information</button><button data-p="env">Environmental Monitoring</button><!-- Occupancy Prediction tab is hidden; remove the hidden attribute below to show it again -->
 <button data-p="pred" hidden>Occupancy Prediction</button></nav></header>
 <main>
 <section id="p-dash" class="page"><h2>Dashboard</h2>
 <div class="box row"><label>Date<input id="d-date" type="date"></label><b id="d-text"></b></div>
 <div id="cards"></div>
-<div class="box"><h3>Rooms</h3><div id="util" class="scroll"></div></div>
-<div id="occ-detail"></div></section>
+<div class="box"><h3>Rooms</h3><div id="util" class="scroll"></div></div></section>
 
 <section id="p-pred" class="page" hidden><h2>Occupancy Prediction</h2>
 <p class="note">Predictions are based on simulated historical occupancy records, not live campus data.</p>
@@ -25,7 +53,7 @@
 
 <section id="p-sched" class="page" hidden><h2>Room Scheduling</h2>
 <p>Enter the class details and press <b>Find Rooms</b>. The system lists the rooms that fit, and you choose which one to assign.</p>
-<div class="box"><h3>Class details</h3><div class="form"><fieldset id="s-kind" class="eq"><legend>Schedule type</legend><label class="chk"><input type="radio" name="s-kind" value="permanent" checked>Permanent</label><label class="chk"><input type="radio" name="s-kind" value="temporary">Temporary</label></fieldset><label>Subject<input id="s-name" maxlength="60" placeholder="e.g., Data Structures"></label><label>Course, year & section<input id="s-course" maxlength="20" placeholder="e.g., BSCS - 1D" required aria-required="true"></label><label>Teacher Name<input id="s-prof" maxlength="40" placeholder="e.g., Prof. Santos" required aria-required="true"></label><label id="s-day-wrap">Day<select id="s-day"></select></label><label id="s-date-wrap" hidden>Date<input id="s-date" type="date"></label><label>Start time<input id="s-start" type="time" value="08:00"></label><label>End time<input id="s-end" type="time" value="10:00"></label><label>Number of students<input id="s-att" type="number" min="1" value="30"></label><label>Room type<select id="s-type"></select></label><fieldset id="s-equip" class="eq"><legend>Equipment needed (optional)</legend></fieldset></div><button id="s-check" class="pri">Find Rooms</button></div>
+<div class="box"><h3>Class details</h3><div class="form"><fieldset id="s-kind" class="eq"><legend>Schedule type</legend><label class="chk"><input type="radio" name="s-kind" value="permanent" checked>Permanent</label><label class="chk"><input type="radio" name="s-kind" value="temporary">Temporary</label></fieldset><label>Subject<select id="s-name" required aria-required="true"></select></label><label>Section<select id="s-course" required aria-required="true"></select></label><label id="s-day-wrap">Day<select id="s-day"></select></label><label id="s-date-wrap" hidden>Date<input id="s-date" type="date"></label><label>Start time<input id="s-start" type="time" value="08:00"></label><label>End time<input id="s-end" type="time" value="10:00"></label><label>Number of students<input id="s-att" type="number" min="1" value="30"></label><label>Room type<select id="s-type"></select></label><fieldset id="s-equip" class="eq"><legend>Equipment needed (optional)</legend></fieldset></div><button id="s-check" class="pri">Find Rooms</button></div>
 <div class="box"><h3>Suggested rooms</h3><div id="s-res"></div></div>
 <div class="box"><h3>Schedules</h3><div id="s-table" class="scroll"></div></div></section>
 
@@ -39,6 +67,9 @@
 <div class="grid2"><div class="box"><div id="r-table" class="scroll"></div></div><div class="box" id="r-detail"></div></div>
 <div class="box"><h3>Add a new room:</h3><div class="form"><label>Room ID<input id="r-id" maxlength="12"></label><label>Building<select id="r-bld"></select></label><label>Room type<select id="r-type"></select></label><label>Capacity<input id="r-cap" type="number" min="1"></label><fieldset id="r-equip" class="eq"><legend>Equipment</legend></fieldset><button id="r-add" class="pri">Add room</button></div></div></section>
 </main>
+<dialog id="occ-modal" class="modal" aria-labelledby="occ-title"><div class="modal-box">
+<div class="modal-head"><h3 id="occ-title"></h3><button id="occ-close" type="button" class="sm" aria-label="Close details">Close</button></div>
+<div id="occ-detail" class="scroll"></div></div></dialog>
 <div id="toast" class="toast" hidden role="status"></div>
 <button id="chat-toggle" class="chat-toggle" aria-label="Open chat assistant" aria-expanded="false">Chat</button>
 <section id="chat-panel" class="chat-panel" hidden aria-label="Campus assistant chat">
@@ -47,5 +78,6 @@
 <div id="chat-chips" class="chat-chips"></div>
 <div class="chat-input"><textarea id="chat-text" rows="1" placeholder="Ask about rooms, schedules, temperature" aria-label="Your message"></textarea><button id="chat-send" class="pri">Send</button></div>
 </section>
-<script src="assets/js/data.js"></script><script src="assets/js/storage.js"></script><script src="assets/js/utils.js"></script><script src="assets/js/prediction.js"></script><script src="assets/js/scheduling.js"></script><script src="assets/js/environment.js"></script><script src="assets/js/app.js"></script><script src="assets/js/chatbot.js"></script>
+</div>
+<script src="assets/js/data.js"></script><script src="assets/js/storage.js"></script><script src="assets/js/utils.js"></script><script src="assets/js/prediction.js"></script><script src="assets/js/scheduling.js"></script><script src="assets/js/environment.js"></script><script src="assets/js/app.js"></script><script src="assets/js/chatbot.js"></script><script src="assets/js/auth.js"></script>
 </body></html>
