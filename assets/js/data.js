@@ -30,11 +30,11 @@ const SAMPLE_ROOMS=[
  {id:"NB-302",building:"New Building",type:"Science Lab",cap:50,equip:["Lab Bench","Whiteboard","Projector","TV"],occ:28}];
 // day: 0=Mon..4=Fri. One schedule for each day.
 const SAMPLE_SCHEDULES=[
- {id:"s1",name:"Intro to Programming",course:"BSCS - 1D",prof:"Prof. Reyes",day:0,start:"08:00",end:"10:00",att:35,type:"Computer Lab",equip:["Computers"],room:"OB-201"},
- {id:"s2",name:"General Physics",course:"BSIT - 1B",prof:"Prof. Cruz",day:1,start:"10:00",end:"12:00",att:45,type:"Lecture",equip:["TV"],room:"OB-102"},
- {id:"s3",name:"Chemistry Lab",course:"BSED - 2A",prof:"Prof. Garcia",day:2,start:"13:00",end:"15:00",att:30,type:"Science Lab",equip:["Lab Bench"],room:"NB-301"},
- {id:"s4",name:"Software Engineering",course:"BSCS - 3C",prof:"Prof. Ramos",day:3,start:"09:00",end:"11:00",att:48,type:"Lecture",equip:["Projector"],room:"NB-101"},
- {id:"s5",name:"Networks Lab",course:"BSIT - 3A",prof:"Prof. Aquino",day:4,start:"14:00",end:"16:00",att:38,type:"Computer Lab",equip:["Computers"],room:"NB-202"}];
+ {id:"s1",name:"Intro to Programming",course:"BSCS - 1D",prof:"Sir Reyes",day:0,start:"08:00",end:"10:00",att:35,type:"Computer Lab",equip:["Computers"],room:"OB-201"},
+ {id:"s2",name:"General Physics",course:"BSIT - 1B",prof:"Ma'am Cruz",day:1,start:"10:00",end:"12:00",att:45,type:"Lecture",equip:["TV"],room:"OB-102"},
+ {id:"s3",name:"Chemistry Lab",course:"BSED - 2A",prof:"Sir Garcia",day:2,start:"13:00",end:"15:00",att:30,type:"Science Lab",equip:["Lab Bench"],room:"NB-301"},
+ {id:"s4",name:"Software Engineering",course:"BSCS - 3C",prof:"Ma'am Ramos",day:3,start:"09:00",end:"11:00",att:48,type:"Lecture",equip:["Projector"],room:"NB-101"},
+ {id:"s5",name:"Networks Lab",course:"BSIT - 3A",prof:"Sir Aquino",day:4,start:"14:00",end:"16:00",att:38,type:"Computer Lab",equip:["Computers"],room:"NB-202"}];
 // Small seeded random generator: same numbers every time (not Math.random).
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 // Simulated history: 4 weeks x rooms x 5 days x 7 time slots. w = week number (used for the train/test split).

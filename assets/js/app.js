@@ -77,7 +77,7 @@ function env(){
 function detail(){const r=room(sel);$("r-detail").classList.toggle("sel",!!r);if(!r)return mount("r-detail",h("p",{class:"muted"},"Select a room to see its details."));
  const ss=DB.schedules.filter(s=>s.room===r.id);
  mount("r-detail",h("div",{},h("h3",{},r.id),h("p",{},`${r.building}, ${r.type}, capacity ${r.cap}`),
-  h("p",{},"Equipment: "+(r.equip.join(", ")||"none")),U.table(["Subject","Day","Time"],ss.map(s=>[s.name,dayText(s)+(s.kind==="temporary"?" (Temporary)":""),s.start+"-"+s.end]),"No scheduled activities.")))}
+  h("p",{},"Equipment: "+(r.equip.join(", ")||"none")),U.table(["Subject","Teacher","Day","Time"],ss.map(s=>[s.name,s.prof||"-",dayText(s)+(s.kind==="temporary"?" (Temporary)":""),s.start+"-"+s.end]),"No scheduled activities.")))}
 function rooms(){const q=$("f-q").value.trim().toLowerCase(),t=$("f-type").value,b=$("f-bld").value;
  const L=DB.rooms.filter(r=>(!q||r.id.toLowerCase().includes(q))&&(!t||r.type===t)&&(!b||r.building===b));
  mount("r-table",U.table(["Room","Building","Room type","Capacity","",""],L.map(r=>[r.id,r.building,r.type,r.cap,

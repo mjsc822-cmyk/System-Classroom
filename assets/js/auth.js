@@ -27,6 +27,7 @@ const Auth=(()=>{
  const taken=(all,key)=>all[key]?"That username is already taken.":"";
  // No format rules: the only checks are that nothing is empty and the two passwords match.
  function checkRegister(f){const e=[];
+  if(!f.gender)e.push("Choose your gender.");
   if(!f.fullname.trim())e.push("Enter your full name.");
   if(!f.username.trim())e.push("Enter a username.");
   if(!f.password)e.push("Enter a password.");else if(f.password!==f.confirm)e.push("The passwords do not match.");
@@ -39,7 +40,7 @@ const Auth=(()=>{
   let t=taken(users(),key);if(t)return{errors:[t]};
   const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await derive(f.password,salt,ITER);
   const all=users();t=taken(all,key);if(t)return{errors:[t]}; // check again: another tab may have registered while hashing
-  all[key]={username:name,fullname:f.fullname.trim(),salt:b64(salt),hash:b64(hash),iter:ITER,created:new Date().toISOString()};
+  all[key]={username:name,gender:f.gender,title:f.gender==="Female"?"Ma'am":"Sir",fullname:f.fullname.trim(),salt:b64(salt),hash:b64(hash),iter:ITER,created:new Date().toISOString()};
   return saveUsers(all)?{username:name}:{errors:["The account could not be saved because browser storage is unavailable."]}}
 
  const DUMMY_SALT=new Uint8Array(16); // used for unknown usernames so a wrong username and a wrong password take the same time
@@ -52,7 +53,8 @@ const Auth=(()=>{
   return setSession(u.username.toLowerCase(),keep)?{user:u}:{errors:["Could not start the session because browser storage is unavailable."]}}
 
  // ----- screens -----
- function enter(u){$("user-name").textContent=u.fullname||u.username;$("auth").hidden=true;$("app").hidden=false;
+ const teacher=u=>[u.title,u.fullname||u.username].filter(Boolean).join(" "); // e.g. "Sir Tepora"
+ function enter(u){$("user-name").textContent=teacher(u);$("auth").hidden=true;$("app").hidden=false;
   if(typeof render==="function")render()} // app.js: redraw the current page now that it is visible
  const msg=(id,list)=>{$(id).textContent=[].concat(list||[]).join("\n")};
  function showForm(which){const reg=which==="register";
@@ -75,7 +77,7 @@ const Auth=(()=>{
    if(r.errors)return msg("login-msg",r.errors);
    $("login-form").reset();enter(r.user)});
   submit($("reg-form"),"reg-msg",async()=>{
-   const r=await register({fullname:$("reg-fullname").value,username:$("reg-user").value,password:$("reg-pw").value,confirm:$("reg-pw2").value});
+   const r=await register({gender:$("reg-gender").value,fullname:$("reg-fullname").value,username:$("reg-user").value,password:$("reg-pw").value,confirm:$("reg-pw2").value});
    if(r.errors)return msg("reg-msg",r.errors);
    $("reg-form").reset();$("reg-pw").type=$("reg-pw2").type="password";
    showForm("login");$("login-id").value=r.username;msg("login-ok","Account created. Please log in.");$("login-pw").focus()});
@@ -83,5 +85,5 @@ const Auth=(()=>{
   addEventListener("storage",e=>{if(e.key===SESSION_KEY)location.reload()})} // logging in or out in another tab updates this one
  init();
  // the signed-in user's full name (used as the teacher name on schedules they create)
- const fullName=()=>{const k=getSession(),u=k&&users()[k];return u?(u.fullname||u.username):""};
+ const fullName=()=>{const k=getSession(),u=k&&users()[k];return u?teacher(u):""};
  return{current:getSession,fullName}})();
