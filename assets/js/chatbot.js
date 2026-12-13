@@ -29,7 +29,7 @@ Rules:
 - To find free rooms use get_available_rooms. When looking for a class room, always set min_capacity to the number of students. A room must never have fewer seats than the number of students.
 - To book a NEW class call start_room_booking right away, passing only the details the user already gave. The website then asks for every missing detail itself, so do NOT ask booking questions yourself, and never say a room was booked.
 - A schedule is either permanent (repeats every week until the user removes it) or temporary (one date only, removed automatically after its end time). The website asks the user which one; if the user already said it, pass schedule_type (and date as YYYY-MM-DD for temporary).
-- To move or change an EXISTING class (reschedule) use reschedule_room with the subject and professor name. It deletes the old schedule and saves the new one. Never use start_room_booking for that and never create a second schedule for the same class. Anything the user does not change stays as it was.
+- To move or change an EXISTING class (reschedule) use reschedule_room with the subject (and the professor name only if the user gave one). It deletes the old schedule and saves the new one. Never use start_room_booking for that and never create a second schedule for the same class. Anything the user does not change stays as it was.
 - Say a room was assigned or changed only if the tool returned success. If it fails, explain why in plain words and say nothing was changed.
 - The website already shows a confirmation card after a booking, so reply in one short sentence.
 - You cannot give occupancy predictions or estimates. If asked, say you can't help with that.
@@ -48,7 +48,7 @@ const DECLS=[
  {name:"start_room_booking",description:"Start the guided booking for a NEW class when the user wants to assign or book a room. Pass whatever details the user already gave; the website asks for the rest.",
   parameters:{type:"object",properties:{schedule_type:{type:"string",enum:["permanent","temporary"]},date:{type:"string",description:"YYYY-MM-DD, for a temporary schedule"},subject:{type:"string"},course:{type:"string",description:"Course, year and section, e.g. BSCS - 1D"},professor:{type:"string"},day:dayProp,start_time:timeProp,end_time:timeProp,students:{type:"integer"},room_type:{type:"string",enum:TYPES}}}},
  {name:"reschedule_room",description:"Change an EXISTING class: finds the user's saved schedule by subject and professor, deletes it and saves the new one in its place. Only give the fields that change.",
-  parameters:{type:"object",properties:{subject:{type:"string",description:"Subject of the existing schedule"},professor:{type:"string",description:"Professor of the existing schedule"},course:{type:"string",description:"Only needed if the same subject has several courses"},new_day:dayProp,new_date:{type:"string",description:"YYYY-MM-DD, to move a temporary schedule to another date"},new_start_time:timeProp,new_end_time:timeProp,students:{type:"integer"},room_id:{type:"string",description:"Optional new room"},room_type:{type:"string",enum:TYPES},equipment:equipProp},required:["subject","professor"]}},
+  parameters:{type:"object",properties:{subject:{type:"string",description:"Subject of the existing schedule"},professor:{type:"string",description:"Professor of the existing schedule, only if the user said one"},course:{type:"string",description:"Only needed if the same subject has several courses"},new_day:dayProp,new_date:{type:"string",description:"YYYY-MM-DD, to move a temporary schedule to another date"},new_start_time:timeProp,new_end_time:timeProp,students:{type:"integer"},room_id:{type:"string",description:"Optional new room"},room_type:{type:"string",enum:TYPES},equipment:equipProp},required:["subject"]}},
 ];
 
 const weekdayOf=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||"");return m?(new Date(+m[1],+m[2]-1,+m[3]).getDay()+6)%7:-1}; // Monday = 0
@@ -90,9 +90,10 @@ const TOOLS={
   return{availability_checked_for_time:timed,available_rooms:ok,not_available:no}},
  start_room_booking(a){startWizard(argsToDraft(a));return{started:true}},
  reschedule_room(a){const sub=norm(a.subject),prof=norm(a.professor);
-  if(!sub||!prof)return fail(["The subject and the professor name are needed to find the schedule to change."]);
+  if(!sub)return fail(["The subject is needed to find the schedule to change."]);
   const like=(x,y)=>x&&y&&(x===y||x.includes(y)||y.includes(x));
-  let found=DB.schedules.filter(s=>like(norm(s.name),sub)&&like(norm(s.prof),prof));
+  // The Room Scheduling form no longer asks for a teacher, so schedules made there have none: match on the professor only when both sides have one.
+  let found=DB.schedules.filter(s=>like(norm(s.name),sub)&&(!prof||!s.prof||like(norm(s.prof),prof)));
   if(a.course)found=found.filter(s=>norm(s.course)===norm(a.course));
   if(!found.length)return fail(["No saved schedule matches that subject and professor. Check the Schedules table, or start a new booking instead."]);
   if(found.length>1)return fail(["More than one schedule matches. Ask which course: "+found.map(s=>`${s.name} (${s.course}), ${DAY_NAMES[s.day]} ${s.start}-${s.end}`).join("; ")]);
@@ -149,7 +150,7 @@ const TOOL_LABELS={get_available_rooms:"Checking available rooms...",reschedule_
 // A confirmation (or failure) card written by the website itself from the saved data, so it is always correct.
 function reportAction(name,r){if(!r||!("success" in r))return;
  if(!r.success){addMsg("bot","Sorry, I can't save that.\nReason: "+r.errors.join(" "),"err");return}
- addMsg("bot",[r.replaced_previous?"Schedule updated (old one replaced)":`Schedule saved (${r.kind})`,`${r.subject}, ${r.course}, ${r.professor}`,
+ addMsg("bot",[r.replaced_previous?"Schedule updated (old one replaced)":`Schedule saved (${r.kind})`,[r.subject,r.course,r.professor].filter(Boolean).join(", "),
   `${r.kind==="temporary"?r.day+" "+fmtDate(r.date):r.day}, ${U.clock12(r.start)} - ${U.clock12(r.end)}`,`Room ${r.room} (${r.capacity} seats, ${r.students} students)`,
   ...(r.kind==="temporary"?[`Removed automatically after ${U.clock12(r.end)} on ${fmtDate(r.date)}.`]:[])].join("\n"),"ok")}
 function addMsg(role,text,cls=""){const m=h("div",{class:`msg ${role} ${cls}`},text.replace(/\*\*(.*?)\*\*/g,"$1"));$("chat-log").append(m);$("chat-log").scrollTop=$("chat-log").scrollHeight;return m}
@@ -182,10 +183,10 @@ async function send(text){text=text.trim();if(!text||busy)return;$("chat-text").
  finally{typing.remove();busy=false;$("chat-send").disabled=false}}
 // ---------- 5. Guided room booking in 3 steps: schedule type, class details (one message), equipment ----------
 let wiz=null; // while a booking is in progress: {data:{...}, step:"kind"|"details"|"equipAsk"|"equipPick", notes:[]}
-const FIELDS=[["subject","Subject"],["course","Course, year & section"],["prof","Professor name"],["day",""],["time","Start and end time"],["students","Number of students"],["type","Room type (Lecture, Computer Lab or Science Lab)"]];
+const FIELDS=[["subject","Subject"],["course","Course, year & section"],["day",""],["time","Start and end time"],["students","Number of students"],["type","Room type (Lecture, Computer Lab or Science Lab)"]];
 const fieldLabel=(k,d)=>k==="day"?(d.kind==="temporary"?"Date (today, tomorrow, a day name or MM-DD-YYYY)":"Day (Monday to Saturday)"):FIELDS.find(f=>f[0]===k)[1];
 const fieldNo=k=>FIELDS.findIndex(f=>f[0]===k)+1;
-const EXAMPLE={permanent:"Intro to Programming, BSCS - 1D, Prof. Reyes, Monday, 9:00 AM to 11:00 AM, 35, Computer Lab",temporary:"Quiz 1, BSIT - 1A, Prof. Reyes, Friday, 2:00 PM to 3:00 PM, 25, Lecture"};
+const EXAMPLE={permanent:"Intro to Programming, BSCS - 1D, Monday, 9:00 AM to 11:00 AM, 35, Computer Lab",temporary:"Quiz 1, BSIT - 1A, Friday, 2:00 PM to 3:00 PM, 25, Lecture"};
 const ASK_KIND="Choose a Schedule Type\n\nPermanent: Repeats every week until you decide to remove it.\n\nTemporary: Only happens once. It will be automatically removed after its set time ends.";
 const bookingIntent=t=>/\b(assign|book|reserve|find (me )?a room|need a room|get a room)\b/i.test(t)&&!/\b(re-?schedule|move|change|transfer|postpone)\b/i.test(t);
 const has=(d,k)=>k==="time"?!!(d.start&&d.end):k==="day"?(d.kind==="temporary"?!!d.date:d.day>=0):k==="students"?d.att>0:k==="subject"?!!d.name:!!d[k];
@@ -232,7 +233,8 @@ function checkTemp(d){if(d.kind!=="temporary")return"";const today=isoOf(new Dat
  if(d.date&&weekdayOf(d.date)>5){delete d.date;return"Rooms are scheduled Monday to Saturday only, so please choose another date."}
  if(d.date&&d.date<today){delete d.date;return"That date has already passed. Please choose today or a later date."}
  if(d.date&&d.end&&endMs({date:d.date,end:d.end})<=Date.now()){delete d.start;delete d.end;return"That time has already passed. Please enter a later time."}return""}
-function startWizard(pre){wiz={data:{...pre},step:null,notes:[]};const d=wiz.data,got=[];
+function startWizard(pre){wiz={data:{...pre,prof:Auth.fullName()||pre.prof}, // the teacher is the signed-in user
+  step:null,notes:[]};const d=wiz.data,got=[];
  if(d.kind)got.push(d.kind+" schedule");if(d.name)got.push("subject "+d.name);if(d.course)got.push("course "+d.course);if(d.prof)got.push("professor "+d.prof);
  if(d.kind==="temporary"&&d.date)got.push(dayText(d));else if(d.day>=0)got.push(DAY_NAMES[d.day]);
  if(d.start)got.push(U.clock12(d.start)+" - "+U.clock12(d.end));if(d.att)got.push(d.att+" students");if(d.type)got.push(d.type+" room");

@@ -3,6 +3,9 @@ const DAYS=["Mon","Tue","Wed","Thu","Fri"], HOURS=[8,9,10,11,13,14,15];
 const TYPES=["Lecture","Computer Lab","Science Lab"];
 const BUILDINGS=["Old Building","New Building"];
 const EQUIP=["Projector","Whiteboard","Computers","Lab Bench","Sound System","TV"];
+// Choices in the Room Scheduling form's Subject and Section dropdowns. Edit these lists to add or remove options.
+const SUBJECTS=["LINEAR ALGEBRA","SOFTWARE ENGINEERING II","OPERATING SYSTEMS","NETWORKS AND COMMUNICATION","CS ELECTIVE 1 (COMPUTER GRAPHICS AND VISUAL COMPUTING)","APPLICATION DEVT AND EMERGING TECHNOLOGIES","SOCIAL AND PROFESSIONAL ISSUES"];
+const SECTIONS=["BSCS - 3A","BSCS - 3B","BSCS - 3C","BSCS - 3D"];
 // occ = simulated current number of people in the room.
 // 15 rooms: 5 Computer Labs, 3 Science Labs, 7 Lecture Rooms (7 in the Old Building, 8 in the New Building).
 // Capacity rule: Computer Lab 40, Lecture 50, Science Lab 50. Every room of a type has the same equipment:

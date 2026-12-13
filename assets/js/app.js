@@ -19,7 +19,8 @@ const tempBadge=st=>h("span",{class:"b b-"+({Normal:"ok",Hot:"bad",Cold:"info"}[
 const picked=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value); // checked boxes inside a fieldset
 const WEEKDAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const pad2=n=>String(n).padStart(2,"0"),isoOf=d=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
-let dashSel=null; // room whose "View details" panel is open
+let dashSel=null; // room whose "View details" popup is open
+function closeDetails(){dashSel=null;const m=$("occ-modal");if(m.open)m.close()}
 function dash(){
  const today=isoOf(new Date()),input=$("d-date");if(!input.value)input.value=today;
  const [y,m,d]=input.value.split("-").map(Number),dayIdx=(new Date(y,m-1,d).getDay()+6)%7,isToday=input.value===today; // Monday = 0
@@ -33,10 +34,15 @@ function dash(){
   return[r.id,r.building,r.type,r.cap,
    use.length?[U.badge("Occupied")," ",h("button",{class:"link",onclick:()=>{dashSel=r.id;dash()}},"View details")]:"Not Occupied",
    isToday?[ENV.show(v)," ",tempBadge(ENV.state(v))]:"N/A"]}))); // temperature is shown for today only
+ // "View details" opens a popup window over the dashboard. It closes if the room has no classes left to show (room deleted, temporary class ended).
  const r=room(dashSel),use=r?classesOf(r):[];
- if(!use.length)return $("occ-detail").replaceChildren();
- mount("occ-detail",h("div",{class:"box sel"},h("h3",{},`${r.id} on ${label}`),
-  U.table(["Subject","Course, year & section","Teacher","Room Type","Time","Students","Equipment Used","Schedule"],use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]))))}
+ if(!use.length)return closeDetails();
+ const rows=use.map(s=>[s.name,s.course||"-",s.prof||"-",r.type,`${U.clock12(s.start)} - ${U.clock12(s.end)}`,s.att,(s.equip||[]).join(", ")||"None",s.kind==="temporary"?"Temporary":"Permanent"]),
+  sig=JSON.stringify([r.id,label,rows]),box=$("occ-detail");
+ $("occ-title").textContent=`${r.id} on ${label}`;
+ if(box.dataset.sig!==sig){ // the page redraws every 5 seconds; only rebuild the table when its content changed, so scrolling inside the popup is not reset
+  mount("occ-detail",U.table(["Subject","Course, year & section","Teacher","Room Type","Time","Students","Equipment Used","Schedule"],rows));box.dataset.sig=sig}
+ if(!$("occ-modal").open)$("occ-modal").showModal()}
 
 const DAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]; // rooms can be scheduled Monday to Saturday
 const time12=hr=>(hr%12||12)+":00 "+(hr<12?"AM":"PM"); // 13 -> 1:00 PM
@@ -81,16 +87,23 @@ function rooms(){const q=$("f-q").value.trim().toLowerCase(),t=$("f-type").value
  detail()}
 
 function render(){({dash,pred,sched,env,rooms})[cur]()}
-function go(p){cur=p;location.hash=p;document.querySelectorAll(".page").forEach(s=>s.hidden=s.id!=="p-"+p);
+function go(p){closeDetails();cur=p;location.hash=p;document.querySelectorAll(".page").forEach(s=>s.hidden=s.id!=="p-"+p);
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));render();scrollTo(0,0)}
 
 function init(){
  fillSel("pr-day",["",0,1,2,3,4],["Select a day",...DAY_NAMES.slice(0,5)]);fillSel("s-day",[0,1,2,3,4,5],DAY_NAMES);fillSel("pr-hour",["",...HOURS],["Select a time",...HOURS.map(time12)]);
  fillSel("f-bld",["",...BUILDINGS],["All buildings",...BUILDINGS]);fillSel("r-bld",BUILDINGS);
+ fillSel("s-name",["",...SUBJECTS],["Select a subject",...SUBJECTS]);fillSel("s-course",["",...SECTIONS],["Select a section",...SECTIONS]);
  fillSel("s-type",["",...TYPES],["Any",...TYPES]);fillSel("r-type",TYPES);fillSel("f-type",["",...TYPES],["All types",...TYPES]);
  ["s-equip","r-equip"].forEach(id=>$(id).append(...EQUIP.map(q=>h("label",{class:"chk"},h("input",{type:"checkbox",value:q}),q))));clearRes();
  document.addEventListener("click",e=>{const b=e.target.closest("[data-p]");if(b)go(b.dataset.p)});
  $("d-date").addEventListener("input",render);
+ // Details popup: closes with the Close button, the Esc key, or a click on the dark area outside it.
+ const modal=$("occ-modal");let downOnBackdrop=false; // a text selection dragged out of the popup must not close it
+ $("occ-close").onclick=closeDetails;
+ modal.addEventListener("close",()=>{dashSel=null}); // however it closes, forget the room so changing the date does not reopen it
+ modal.addEventListener("mousedown",e=>{downOnBackdrop=e.target===modal});
+ modal.addEventListener("click",e=>{if(e.target===modal&&downOnBackdrop)closeDetails()});
  ["f-q","f-type","f-bld"].forEach(i=>$(i).addEventListener("input",rooms));
 
  $("pr-room").addEventListener("change",showCap);
@@ -114,7 +127,7 @@ function init(){
    h("p",{class:"muted"},"The result is an estimate based on previous room occupancy records. It is not an actual headcount.")))};
 
  $("s-check").onclick=()=>{const kind=document.querySelector('input[name="s-kind"]:checked').value,date=$("s-date").value,dm=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const ev={name:$("s-name").value.trim(),kind,date:kind==="temporary"?date:"",course:$("s-course").value.trim(),prof:$("s-prof").value.trim(),day:kind==="temporary"?(dm?(new Date(+dm[1],+dm[2]-1,+dm[3]).getDay()+6)%7:-1):+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
+  const ev={name:$("s-name").value.trim(),kind,date:kind==="temporary"?date:"",course:$("s-course").value.trim(),prof:Auth.fullName(),day:kind==="temporary"?(dm?(new Date(+dm[1],+dm[2]-1,+dm[3]).getDay()+6)%7:-1):+$("s-day").value,start:$("s-start").value,end:$("s-end").value,att:+$("s-att").value,type:$("s-type").value,equip:[...document.querySelectorAll("#s-equip input:checked")].map(i=>i.value)};
   const er=SCHED.validate(ev);if(er.length)return mount("s-res",h("p",{class:"err",role:"alert"},er.join(" ")));
   const rec=SCHED.recommend(ev,DB.rooms,DB.schedules),ok=rec.filter(x=>!x.fails.length);
   const when=`${dayText(ev)}, ${U.clock12(ev.start)} - ${U.clock12(ev.end)}`;
